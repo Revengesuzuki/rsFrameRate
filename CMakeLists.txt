@@ -19,7 +19,7 @@ find_package(Threads REQUIRED)
 
 add_library(rsfr STATIC
   src/child_process.cpp src/compare.cpp src/config.cpp
-  src/recording.cpp src/report.cpp src/runner.cpp)
+  src/recording.cpp src/report.cpp src/runner.cpp src/scan.cpp)
 target_include_directories(rsfr PUBLIC src)
 target_compile_definitions(rsfr PUBLIC RSFR_VERSION="${PROJECT_VERSION}")
 target_link_libraries(rsfr PUBLIC Threads::Threads)

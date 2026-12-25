@@ -1,0 +1,74 @@
+name: rsFrameRate
+description: Plays your game at several frame rates and fails when a value depends on the rate
+author: Revengesuzuki
+inputs:
+  scenarios:
+    description: Scenario files, separated by spaces. Patterns like tests/*.rsfr work.
+    required: true
+  godot-version:
+    description: Downloads this Godot version, for example 4.8, and puts it on the PATH as "godot"
+    default: ""
+  godot-project:
+    description: Folder of the Godot project to import first
+    default: "."
+runs:
+  using: composite
+  steps:
+    - name: Build rsFrameRate
+      shell: bash
+      run: |
+        cmake -S "$GITHUB_ACTION_PATH" -B "$RUNNER_TEMP/rsfr-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+        cmake --build "$RUNNER_TEMP/rsfr-build" --config Release --parallel
+        cmake --install "$RUNNER_TEMP/rsfr-build" --config Release --prefix "$RUNNER_TEMP/rsfr"
+
+    - name: Get Godot
+      if: inputs.godot-version != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.godot-version }}
+        PROJECT: ${{ inputs.godot-project }}
+      run: |
+        dir="$RUNNER_TEMP/rsfr-godot"
+        mkdir -p "$dir" && cd "$dir"
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-ARM64) file="Godot_v$VERSION-stable_linux.arm64" ;;
+          Linux-*) file="Godot_v$VERSION-stable_linux.x86_64" ;;
+          Windows-*) file="Godot_v$VERSION-stable_win64.exe" ;;
+          macOS-*) file="Godot_v$VERSION-stable_macos.universal" ;;
+        esac
+        curl -fsSL --retry 3 -o godot.zip "https://github.com/godotengine/godot/releases/download/$VERSION-stable/$file.zip"
+        unzip -q godot.zip
+        rm godot.zip
+        mkdir bin
+        case "$RUNNER_OS" in
+          Linux) mv "$file" bin/godot ;;
+          Windows) mv "$file" bin/godot.exe ;;
+          macOS) ln -s "$dir/Godot.app/Contents/MacOS/Godot" bin/godot ;;
+        esac
+        if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$dir/bin"; else echo "$dir/bin"; fi >> "$GITHUB_PATH"
+        cd "$GITHUB_WORKSPACE"
+        if [ -f "$PROJECT/project.godot" ]; then
+          "$dir/bin/godot" --headless --path "$PROJECT" --import
+        fi
+
+    - name: Compare frame rates
+      shell: bash
+      env:
+        SCENARIOS: ${{ inputs.scenarios }}
+      run: |
+        set +e
+        # shellcheck disable=SC2086  # several files and patterns are meant to split
+        "$RUNNER_TEMP/rsfr/bin/rsframerate" $SCENARIOS > "$RUNNER_TEMP/rsfr.txt" 2>&1
+        code=$?
+        cat "$RUNNER_TEMP/rsfr.txt"
+        {
+          case $code in
+            0) echo "### rsFrameRate: the same at every frame rate" ;;
+            1) echo "### rsFrameRate: something depends on the frame rate" ;;
+            *) echo "### rsFrameRate: not everything could be checked" ;;
+          esac
+          echo '```'
+          cat "$RUNNER_TEMP/rsfr.txt"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit $code

@@ -64,6 +64,8 @@ command = build/arena --headless --scenario bots --fps {fps}
 
 ## A Godot 4 project
 
+Godot 4.3 or newer.
+
 ```ini
 [run]
 engine = godot
@@ -93,6 +95,44 @@ passed to Godot with `--script`. Each run gets its own empty `user://`, so your
 save games stay out of it. The project has to be imported once
 (`godot --headless --import`).
 
+### Don't know what to watch?
+
+Leave `[watch]` out and let the tool play the scenario once at every rate:
+
+```
+rsframerate scan arena.rsfr
+```
+
+It records script variables, positions and velocities, and prints `[watch]` lines
+for the ones that moved, with the ones that depend on the frame rate on top:
+
+```ini
+[watch]
+# The frame rate changes these. The numbers are for 30/60/144/240 FPS.
+# at 0.516667 s: 0.01 0.02 0.048 0.08
+player_turned = Player:turned
+# These are the same at every rate.
+player = Player:position
+```
+
+Take the lines that matter to a player and leave out the rest. A scan never fails
+because of what it finds, since many of those differences are harmless.
+
+## On GitHub Actions
+
+```yaml
+- uses: actions/checkout@v4
+- uses: Revengesuzuki/rsFrameRate@main
+  with:
+    scenarios: tests/*.rsfr
+    godot-version: "4.8"    # leave it out for a C++ game
+    godot-project: .
+```
+
+The step fails when a value depends on the frame rate or could not be checked, and
+the full report goes into the job summary. With `godot-version` the scenario
+doesn't need a `godot =` line.
+
 ## How much difference is allowed
 
 By default a value may be off by 1% of the range it covers at 60 FPS, and may
@@ -110,7 +150,9 @@ health = 2% 1 frame
 
 A plain number is in the value's own unit. `radians` and `degrees` are for angles
 that jump from one end to the other. Moving under gravity in a variable step gives
-slightly different jumps at each rate; whether 3% is fine is your call.
+slightly different jumps at each rate; whether 3% is fine is your call. When the
+difference shrinks with the length of a frame, which is typical for that case, the
+report says so.
 
 ## What the answers mean
 
@@ -127,9 +169,15 @@ moved. `--json FILE` writes the same results for scripts.
 
 ## Where it has been tried
 
-- Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.8.
-- C++ games: the example here, and Extreme Tux Racer with a small patch that
-  gives it a fixed step.
+- Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
+- C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
+  small patch that gives them a fixed step.
+- 42 scenarios in 38 open source Godot projects, with hand-picked values and the
+  default allowance. 33 had no finding. In 7 of the other 9 the code really depends
+  on the frame rate. One was a false alarm, caused by turning with the mouse while
+  walking. In the last one a fight went another way at 30 FPS, and the reason was
+  not traced.
+- 21 frame rate mistakes put into copies of those projects on purpose. All were found.
 
 The Windows build passes its tests for C++ games under Wine. It has not been run
 on a real Windows machine or on macOS yet. Unreal, Unity and Godot 3 are not
@@ -143,6 +191,10 @@ Known limits:
   itself.
 - Godot runs headless, where the mouse can't be captured. Code that checks for
   `MOUSE_MODE_CAPTURED` will ignore the mouse input.
+- Mouse travel arrives once per frame, so walking while turning gives a slightly
+  different path at each rate. Allow more for that position.
+- One hit more or less can change the rest of a fight. Short scenarios with one
+  thing to test are easier to read than a whole level.
 - The random seed is set before the scene loads. Autoloads that draw random
   numbers earlier are not covered.
 
