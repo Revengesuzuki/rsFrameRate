@@ -26,6 +26,16 @@ int fake(const std::string& how, int fps) {
         std::printf("rsfr t=0.5 frame=%d v=1\nrsfr t=1 frame=%d v=-74.5", fps / 2, fps);
         return 0;
     }
+    if (how == "cut-log") {
+        std::printf("[1]LogTemp: rsfr t=0.5 frame=%d v=1\n[2]LogTemp: rsfr t=1 frame=%d v=-7", fps / 2, fps);
+        return 0;
+    }
+    if (how == "log") {
+        for (int n = 1; n <= fps; ++n)
+            std::printf("[2026.12.25-19.05.22:407][%3d]LogTemp: rsfr t=%.6f frame=%d v=%d\n", n % 1000,
+                        double(n) / fps, n, n);
+        return 0;
+    }
     const int real = how == "ignores-rate" ? 60 : fps;
     for (int n = 1; n <= real; ++n) std::printf("rsfr t=%.6f frame=%d v=%d\n", double(n) / real, n, n / real);
     return 0;
@@ -86,6 +96,13 @@ int main(int argc, char** argv) {
 
     o = run("command = " + self + " --fake cut {fps}");
     CHECK(o.code == 2 && has(o, "stops in the middle of a line"));
+
+    o = run("command = " + self + " --fake cut-log {fps}");
+    CHECK(o.code == 2 && has(o, "stops in the middle of a line"));
+
+    // The lines come out of an engine's log. v counts frames, so it has to differ.
+    o = run("command = " + self + " --fake log {fps}");
+    CHECK(o.code == 1 && has(o, "DIFFERENT    v") && has(o, "0 not checked"));
 
     o = run("command = no-such-game-here {fps}");
     CHECK(o.code == 2 && has(o, "can't start no-such-game-here"));

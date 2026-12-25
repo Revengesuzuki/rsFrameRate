@@ -68,6 +68,16 @@ void testLines() {
     CHECK(r.values["health"].size() == 1 && r.values["health"][0].v == 90);
 
     CHECK(!readLine("rsfr health=95", r, e) && has(e, "no t="));
+
+    // An engine's log in front of it, here Unreal's.
+    Recording u;
+    CHECK(readLine("[2026.12.25-19.05.22:407][250]LogTemp: rsfr t=0.5 frame=30 x=1.25", u, e));
+    CHECK(readLine("[2026.12.25-19.05.22:424][251]rsfr t=0.6 frame=36 x=1.5\r", u, e));
+    CHECK(u.values["x"].size() == 2 && u.values["x"].back().v == 1.5 && u.frames.back().v == 36);
+    CHECK(!readLine("LogTemp: rsfr t=0.7 x=nan", u, e) && has(e, "not a finite number"));
+    // Lines that only mention it.
+    CHECK(readLine("LogPlugin: loading rsfr version 1", u, e) && readLine("say rsfr", u, e));
+    CHECK(readLine("LogTemp: notrsfr t=0.8 x=9", u, e) && u.values["x"].size() == 2);
     CHECK(!readLine("rsfr t=1 health=nan", r, e) && has(e, "not a finite number"));
     CHECK(!readLine("rsfr t=1 health=1,5", r, e));
     CHECK(!readLine("rsfr t=1 health", r, e));
