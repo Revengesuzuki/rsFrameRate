@@ -70,6 +70,58 @@ func _physics_process(delta: float) -> void:
 		walked += Vector2.from_angle(look * 0.01) * 200.0 * delta
 )";
 
+// Slow motion on a hit, as many games have it. It starts in a collision signal, which
+// comes before the physics steps of a frame, and a timer ends it after every _process.
+constexpr const char* kSlow = R"(extends Node2D
+var time := 0.0
+var body := CharacterBody2D.new()
+
+func _ready() -> void:
+	for node in [Area2D.new(), body]:
+		var shape := CollisionShape2D.new()
+		shape.shape = CircleShape2D.new()
+		node.add_child(shape)
+		add_child(node)
+	body.position.x = -100
+	get_child(0).body_entered.connect(hit)
+
+func hit(_body: Node2D) -> void:
+	Engine.time_scale = 0.1
+	await get_tree().create_timer(0.3, true, false, true).timeout
+	Engine.time_scale = 1.0
+
+func _physics_process(delta: float) -> void:
+	body.position.x += 150 * delta
+
+func _process(delta: float) -> void:
+	time += delta
+)";
+
+// Two timers go off at 0.51 and 0.52 s and each picks a speed. At 30 FPS both fall
+// into one frame, and the later one, which was started first, gets the first number.
+constexpr const char* kDice = R"(extends Node2D
+var first := 0.0
+var second := 0.0
+var steps := 0.0
+var speeds := [0.0, 0.0]
+
+func _ready() -> void:
+	get_tree().create_timer(0.52).timeout.connect(func(): speeds[1] = randf_range(50, 500))
+	get_tree().create_timer(0.51).timeout.connect(func(): speeds[0] = randf_range(50, 500))
+
+func _physics_process(delta: float) -> void:
+	first += speeds[0] * delta
+	second += speeds[1] * delta
+
+func _process(_delta: float) -> void:
+	steps += 0.1
+)";
+
+std::string oneNode(const std::string& script) {
+    return "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://" + script +
+           "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
+}
+
 constexpr const char* kScenario = R"([run]
 engine = godot
 seconds = 2
@@ -117,6 +169,10 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "project.godot") << kProject;
     std::ofstream(dir / "main.tscn") << kScene;
     std::ofstream(dir / "player.gd") << kPlayer;
+    std::ofstream(dir / "slow.gd") << kSlow;
+    std::ofstream(dir / "slow.tscn") << oneNode("slow.gd");
+    std::ofstream(dir / "dice.gd") << kDice;
+    std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
 }
 
 int main(int argc, char** argv) {
@@ -187,6 +243,16 @@ int main(int argc, char** argv) {
     CHECK(scenario(start + "a = Enemy:health\n") == 2 && has("no node at 'Enemy:health'"));
     CHECK(scenario(start + "a = Player:turned\n[input]\n0 = press jump\n") == 2 &&
           has("no input action 'jump'"));
+
+    const std::string scene = "[run]\nengine = godot\nseconds = 2\nscene = res://";
+    CHECK(scenario(scene + "slow.tscn\n[watch]\ntime = .:time\n") == 0 && has("SAME         time"));
+
+    // Other numbers in another order are not a frame rate bug. Next to them one is.
+    CHECK(scenario(scene + "dice.tscn\n[watch]\nfirst = .:first\nsecond = .:second\nsteps = .:steps\n") == 1);
+    CHECK(has("NOT CHECKED  first: it depends on random numbers"));
+    CHECK(has("NOT CHECKED  second: it depends on random numbers"));
+    CHECK(has("DIFFERENT    steps"));
+    if (failures) std::puts(output.c_str());
 
     fs::remove_all(dir);
     if (failures == 0) std::puts("ok");

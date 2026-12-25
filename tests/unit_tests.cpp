@@ -241,6 +241,50 @@ void testUnreliableRuns() {
     CHECK(compareRuns(typo, play(typo, fine)).exitCode() == 2);
 }
 
+// Runs at the reference rate with other random seeds, as they follow a difference.
+void addSeeds(const Config& c, std::vector<Recording>& runs, const std::function<double(int, double)>& f) {
+    for (int k = 0; k < 3; ++k) {
+        Recording r;
+        r.rate = c.reference;
+        r.repeat = kOtherSeeds + k;
+        for (int n = 1; n <= 2 * r.rate; ++n) {
+            const double t = double(n) / r.rate;
+            r.frames.push_back({t, double(n)});
+            r.values["v"].push_back({t, f(k, t)});
+        }
+        runs.push_back(r);
+    }
+}
+
+void testRandomNumbers() {
+    const auto c = basic();
+    // An enemy with a random speed. At 30 FPS it gets another number.
+    const auto enemy = play(c, [](double t, double dt, double) { return t * (dt > 0.02 ? 130 : 110); });
+    CHECK(compareRuns(c, enemy).exitCode() == 1);
+
+    auto random = enemy;
+    addSeeds(c, random, [](int k, double t) { return t * (105 + 10 * k); });
+    const auto r = compareRuns(c, random);
+    CHECK(r.exitCode() == 2 && has(r.findings.at(0).reason, "depends on random numbers"));
+
+    // Seeds change nothing, too little, or only later on: the rate is to blame.
+    auto fixed = enemy;
+    addSeeds(c, fixed, [](int, double t) { return t * 110; });
+    CHECK(compareRuns(c, fixed).exitCode() == 1);
+    auto little = enemy;
+    addSeeds(c, little, [](int k, double t) { return t * (110 + 2 * k); });
+    CHECK(compareRuns(c, little).exitCode() == 1);
+    auto later = enemy;
+    addSeeds(c, later, [](int k, double t) { return t * 110 + (t > 1 ? 50 * k : 0); });
+    CHECK(compareRuns(c, later).exitCode() == 1);
+
+    // A value that only turns up with another seed is not a finding.
+    auto extra = play(c, [](double, double dt, double v) { return v + dt; });
+    addSeeds(c, extra, [](int, double t) { return t; });
+    extra.back().values["w"] = extra.back().values["v"];
+    CHECK(compareRuns(c, extra).exitCode() == 0 && compareRuns(c, extra).findings.size() == 1);
+}
+
 void testAngles() {
     const double pi = std::acos(-1.0);
     const Rule spin = [&](double t, double dt, double) {
@@ -271,6 +315,7 @@ int main() {
     testVerdicts();
     testMissedPeaks();
     testUnreliableRuns();
+    testRandomNumbers();
     testAngles();
     testJson();
     if (failures == 0) std::puts("ok");
