@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 - 25 December 2026
+
+- A Godot value that depends on random numbers is no longer reported as a frame rate
+  bug. After a difference the scenario runs with three other seeds, and a value that
+  they change about as much is `NOT CHECKED`.
+- Scenarios with slow motion work, for example the short stop many games make on a hit.
+  Before, the report said the game did not run at the rate it was asked for.
+
 ## 0.2.0 - 25 December 2026
 
 - An `rsfr` line is also found behind the date and category that an engine's log puts in

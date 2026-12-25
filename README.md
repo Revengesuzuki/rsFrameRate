@@ -148,7 +148,7 @@ Unreal.
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.0
+- uses: Revengesuzuki/rsFrameRate@v0.2.1
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -187,7 +187,7 @@ report says so.
 | `DIFFERENT` | The value left the allowed range, in both runs at that rate. |
 | `SAME` | It moved, and stayed inside. |
 | `NEVER MOVED` | It kept one value all the time, so it proves nothing. |
-| `NOT CHECKED` | Two runs at the same rate already disagree, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
+| `NOT CHECKED` | Two runs at the same rate already disagree, the value depends on random numbers, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
 
 Exit code 1 means something is different. 2 means something could not be checked,
 or no value moved at all. 0 means everything was compared and at least one value
@@ -198,13 +198,11 @@ moved. `--json FILE` writes the same results for scripts.
 - Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
 - C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
   small patch that gives them a fixed step.
-- 59 scenarios in 53 open source Godot projects, with hand-picked values and the
-  default allowance. 44 had no finding. In 13 the code really depends on the frame
-  rate. One was a false alarm: the level restarts while a key is held, and at 30 FPS
-  the player walks one physics step further. One could not be checked, because the
-  game picks new random numbers in every run.
-- 21 frame rate mistakes put into copies of those projects on purpose. All were found.
-
+- 106 scenarios in 99 open source Godot projects, with hand-picked values and the
+  default allowance. 74 had no finding. In 21 the code really depends on the frame
+  rate. Three were false alarms, see the limits below. Eight could not be checked,
+  six of them because of random numbers.
+- 39 frame rate mistakes put into copies of those projects on purpose. All were found.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
@@ -222,11 +220,17 @@ Known limits:
 - Godot runs headless, where the mouse can't be captured. Code that checks for
   `MOUSE_MODE_CAPTURED` will ignore the mouse input.
 - A level restart waits for the next frame. If a key is held meanwhile, the player can
-  end up one physics step further at a slow rate.
+  end up one physics step further at another rate.
+- Slow motion on a hit also starts with a frame. One physics step more or less before
+  it can move a landing by a tenth of a second.
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
 - The random seed is set before the scene loads. Autoloads that draw random
   numbers earlier are not covered.
+- Another frame rate can change the order in which a game draws its random numbers, and
+  then an enemy gets another speed. When a Godot value differs, the tool therefore plays
+  the scenario with three other seeds. If they change the value about as much, it is
+  `NOT CHECKED`.
 
 ## License
 
