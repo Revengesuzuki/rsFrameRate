@@ -1,0 +1,151 @@
+# rsFrameRate
+
+Your game works at 60 FPS. Does it at 144?
+
+You test on one machine, at one frame rate. A line like `health += 0.25` in the
+update loop looks fine there, and heals four times as fast for a player with a
+240 Hz screen. rsFrameRate plays the same scenario at 30, 60, 144 and 240 FPS,
+compares the numbers your game reports, and shows the first one that drifts:
+
+```
+DIFFERENT    health
+                        30 FPS      60 FPS     144 FPS     240 FPS
+    at 0.025 s           40.25      40.375        40.9        41.5
+    at the end            62.5          85         100         100
+    First at 240 FPS: 41.5. The closest 60 FPS gets around that moment is 40.875, and 0.4475 is allowed.
+    From 0.0333333 to 0.33 s it changes 8.00 times as much at 240 FPS as at 30.
+    That is what a fixed step per frame looks like, without delta time.
+SAME         shots
+```
+
+That output comes from [examples/turret.cpp](examples/turret.cpp), a small game
+loop with two mistakes left in on purpose.
+
+## Is it for you?
+
+You need a scenario that plays by itself and a way to run the game with a fixed
+time step. Godot 4 has the fixed step built in, and rsFrameRate can press the
+buttons. For your own C++ engine you add one command line option and one
+`printf`.
+
+It does not measure performance, and it can't judge a value you don't list.
+
+## Build
+
+CMake 3.20 and a C++20 compiler, nothing else.
+
+```
+cmake -B build
+cmake --build build
+./build/rsframerate examples/turret.rsfr
+```
+
+## A C++ game
+
+Give the game an option for the frame rate. With it, every update gets
+`1.0 / fps` as delta time, however long the frame really took. After each update
+print one line and flush it before you quit:
+
+```cpp
+std::printf("rsfr t=%.9f frame=%d health=%g x=%g\n", time, frame, health, x);
+```
+
+`t` is game time in seconds, `frame` counts updates. Everything after that is
+yours. Other output is ignored.
+
+```ini
+# arena.rsfr
+[run]
+command = build/arena --headless --scenario bots --fps {fps}
+```
+
+`{fps}` becomes 30, 60, 144 and 240. The command starts in the folder of the
+`.rsfr` file, without a shell.
+
+## A Godot 4 project
+
+```ini
+[run]
+engine = godot
+godot = /path/to/godot
+scene = res://levels/arena.tscn
+seconds = 3
+
+[watch]
+health = Player:health
+player = Player:position
+score = /root/Global:score
+
+[input]
+1/2 = press move_right
+1/2 = mouse 300 0 over 1
+3/2 = release move_right
+```
+
+Paths start at the scene root, or at the tree root with a leading slash. Numbers,
+bools and 2D or 3D vectors work. Actions are the ones from your input map.
+
+Input times must fall on a frame at every rate. With the default rates that means
+multiples of 1/6 second, and the tool tells you the nearest one if you miss.
+
+Nothing is added to the project. A small script goes to a temporary folder and is
+passed to Godot with `--script`. Each run gets its own empty `user://`, so your
+save games stay out of it. The project has to be imported once
+(`godot --headless --import`).
+
+## How much difference is allowed
+
+By default a value may be off by 1% of the range it covers at 60 FPS, and may
+arrive two frames early or late, counted at the slower of the two rates. Change
+that per value:
+
+```ini
+[allow]
+ammo = 0
+player = 0.5
+heading = 1% radians
+health = 2% 1 frame
+* = 3%
+```
+
+A plain number is in the value's own unit. `radians` and `degrees` are for angles
+that jump from one end to the other. Moving under gravity in a variable step gives
+slightly different jumps at each rate; whether 3% is fine is your call.
+
+## What the answers mean
+
+| | |
+|---|---|
+| `DIFFERENT` | The value left the allowed range, in both runs at that rate. |
+| `SAME` | It moved, and stayed inside. |
+| `NEVER MOVED` | It kept one value all the time, so it proves nothing. |
+| `NOT CHECKED` | Two runs at the same rate already disagree, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
+
+Exit code 1 means something is different. 2 means something could not be checked,
+or no value moved at all. 0 means everything was compared and at least one value
+moved. `--json FILE` writes the same results for scripts.
+
+## Where it has been tried
+
+- Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.8.
+- C++ games: the example here, and Extreme Tux Racer with a small patch that
+  gives it a fixed step.
+
+There is code for Windows and macOS, but it has not been run there yet. Unreal,
+Unity and Godot 3 are not supported.
+
+Known limits:
+
+- A Godot game that waits for real time (`Time.get_ticks_msec`, threads, the
+  network) can't be compared. The second run is slowed down to expose this, and
+  such values end up as `NOT CHECKED`. A C++ game has to avoid the real clock
+  itself.
+- Godot runs headless, where the mouse can't be captured. Code that checks for
+  `MOUSE_MODE_CAPTURED` will ignore the mouse input.
+- The random seed is set before the scene loads. Autoloads that draw random
+  numbers earlier are not covered.
+
+## License
+
+GPL-3.0-or-later. Keep the [NOTICE](NOTICE) file, with the name Revengesuzuki,
+in copies and changed versions.

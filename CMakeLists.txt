@@ -1,0 +1,49 @@
+cmake_minimum_required(VERSION 3.20)
+project(rsframerate VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+if(MSVC)
+  add_compile_options(/W4 /utf-8 /permissive-)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic -Wshadow)
+endif()
+
+find_package(Threads REQUIRED)
+
+add_library(rsfr STATIC
+  src/compare.cpp src/config.cpp src/process.cpp
+  src/recording.cpp src/report.cpp src/runner.cpp)
+target_include_directories(rsfr PUBLIC src)
+target_compile_definitions(rsfr PUBLIC RSFR_VERSION="${PROJECT_VERSION}")
+target_link_libraries(rsfr PUBLIC Threads::Threads)
+
+add_executable(rsframerate src/main.cpp)
+target_link_libraries(rsframerate PRIVATE rsfr)
+install(TARGETS rsframerate)
+
+add_executable(turret examples/turret.cpp)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(unit_tests tests/unit_tests.cpp)
+  target_link_libraries(unit_tests PRIVATE rsfr)
+  add_test(NAME unit COMMAND unit_tests)
+
+  add_executable(end_to_end tests/end_to_end.cpp)
+  target_link_libraries(end_to_end PRIVATE rsfr)
+  add_test(NAME end_to_end
+    COMMAND end_to_end $<TARGET_FILE:rsframerate> $<TARGET_FILE:turret>)
+
+  # Needs a Godot 4 binary: GODOT=/path/to/godot ctest
+  add_executable(godot_test tests/godot_test.cpp)
+  target_link_libraries(godot_test PRIVATE rsfr)
+  add_test(NAME godot COMMAND godot_test $<TARGET_FILE:rsframerate>)
+  set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+endif()
