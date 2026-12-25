@@ -10,7 +10,7 @@
 #include <thread>
 
 #include "check.h"
-#include "process.h"
+#include "child_process.h"
 
 namespace fs = std::filesystem;
 
