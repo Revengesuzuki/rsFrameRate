@@ -14,10 +14,12 @@ struct Sample {
 };
 using Series = std::vector<Sample>;
 
+constexpr int kOtherSeeds = 2;
+
 // Everything one run of the game printed.
 struct Recording {
     int rate = 0;
-    int repeat = 0;
+    int repeat = 0;  // 0 and 1, or from kOtherSeeds on a run with another random seed
     std::map<std::string, Series> values;
     Series frames;      // the frame counter, used to prove the rate
     std::map<std::string, std::string> scanned;  // node path:property, and its group

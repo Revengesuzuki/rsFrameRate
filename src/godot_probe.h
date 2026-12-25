@@ -13,7 +13,7 @@ class Probe extends Node:
 	var fps := 0
 	var n := 0
 	var t := 0.0
-	var scale := 1.0
+	var scales := [1.0]  # what Engine.time_scale was at different points of this frame
 	var started := false
 	var next := 0
 	var mice := []
@@ -43,6 +43,8 @@ class Probe extends Node:
 		# The way a game does it. Scripts can then use current_scene in _ready.
 		get_tree().change_scene_to_packed(packed)
 		get_tree().node_added.connect(scene_added)
+		get_tree().physics_frame.connect(frame_began)
+		get_tree().process_frame.connect(frame_began)
 		# Last in every frame, so it sees what the game left behind.
 		process_priority = 0x7fffffff
 		process_mode = Node.PROCESS_MODE_ALWAYS
@@ -53,6 +55,18 @@ class Probe extends Node:
 		if node == get_tree().current_scene:
 			Engine.physics_ticks_per_second = ticks
 			get_tree().node_added.disconnect(scene_added)
+
+	# Godot takes time_scale for delta when the frame begins. No script runs at that
+	# moment: timers change it after the last _process, collisions before the first
+	# signal. So the one that fits is picked from the values around it.
+	func frame_began() -> void:
+		scales.append(Engine.time_scale)
+
+	func unscaled(delta: float) -> float:
+		for scale in scales:
+			if scale == 0.0 or absf(delta / scale * fps - 1.0) < 1e-3:
+				return 1.0 / fps
+		return delta / scales[0]
 
 	func send_input() -> void:
 		while next < cfg.input.size() and n >= roundi(cfg.input[next].t * fps):
@@ -182,11 +196,8 @@ class Probe extends Node:
 			if bodies.any(func(b): return b.is_processing()):
 				physics_moves = bodies.any(func(b): return b.is_physics_processing())
 		n += 1
-		if scale > 0.0:
-			t += delta / scale
-		else:
-			t += 1.0 / fps
-		scale = Engine.time_scale
+		t += unscaled(delta)
+		scales = [Engine.time_scale]
 		var line := sample()
 		if not is_processing():
 			return

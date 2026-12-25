@@ -11,4 +11,8 @@ namespace rsfr {
 // Runs the scenario twice at every rate. A run that failed carries its error.
 std::vector<Recording> runAll(const Config& config);
 
+// Three more runs at the reference rate, each with another random seed. Only Godot
+// scenarios have a seed that can be set from outside.
+std::vector<Recording> runOtherSeeds(const Config& config);
+
 }  // namespace rsfr

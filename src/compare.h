@@ -62,7 +62,8 @@ struct Report {
     int exitCode() const;
 };
 
-// `runs` holds two repeats per rate.
+// `runs` holds two repeats per rate, and may hold runs with other random seeds at the
+// reference rate.
 Report compareRuns(const Config& config, const std::vector<Recording>& runs);
 
 }  // namespace rsfr

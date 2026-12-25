@@ -209,6 +209,43 @@ double magnitudeOf(const std::string& name, const Recording& run) {
     return largest;
 }
 
+// How far `run` gets from everything `ref` does within the allowed frames.
+double farthest(const Series& run, int runRate, const Series& ref, int refRate, const Allowance& allow) {
+    const double slack = allow.frames / std::min(runRate, refRate);
+    double most = 0;
+    for (const Sample& s : run) {
+        if (s.t < ref.front().t || s.t > ref.back().t) continue;
+        const Span r = spanBetween(ref, s.t - slack, s.t + slack);
+        double off = s.v - std::clamp(s.v, r.low, r.high);
+        if (allow.period > 0) off = std::remainder(off, allow.period);
+        most = std::max(most, std::abs(off));
+    }
+    return most;
+}
+
+// Does another random seed change the value as early and about as much as another
+// frame rate does? Then the rate may only have changed the order in which the game
+// draws its random numbers. Half is enough, because three seeds rarely show the
+// whole range.
+bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<Recording>& runs,
+                      const std::vector<Series>& byRate, const Series& ref, double magnitude) {
+    const Allowance& allow = config.allowanceFor(f.name);
+    double rates = 0, seeds = 0, first = 1e300;
+    for (std::size_t i = 0; i < byRate.size(); ++i)
+        rates = std::max(rates, farthest(byRate[i], config.rates[i], ref, config.reference, allow));
+    for (const Recording& r : runs) {
+        if (r.repeat < kOtherSeeds || !r.error.empty()) continue;
+        const auto it = r.values.find(f.name);
+        if (it == r.values.end()) continue;
+        const Series s = allow.period > 0 ? unwrap(it->second, allow.period) : it->second;
+        if (const auto d = firstDeparture(s, r.rate, ref, config.reference, allow, magnitude))
+            first = std::min(first, d->t);
+        seeds = std::max(seeds, farthest(s, r.rate, ref, config.reference, allow));
+    }
+    const double slack = allow.frames / std::min(f.rate, config.reference);
+    return first <= f.at.t + slack && seeds >= rates / 2;
+}
+
 Finding check(const std::string& name, const Config& config, const std::vector<Recording>& runs,
               double until) {
     Finding f;
@@ -268,6 +305,12 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         for (const auto& s : series[0]) moved = moved || spanOf(s).size() > 0;
         f.verdict = moved ? Finding::Same : Finding::Still;
         return f;
+    }
+    if (explainedBySeeds(f, config, runs, series[0], series[0][ref], magnitude)) {
+        Finding unknown;
+        unknown.name = name;
+        unknown.reason = "it depends on random numbers; another seed changes it as much as another frame rate";
+        return unknown;
     }
     f.verdict = Finding::Different;
     for (const auto& s : series[0]) {
@@ -345,10 +388,12 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     report.seconds = find(runs, config.reference, 0)->lastTime();
 
     std::set<std::string> names;
-    for (const auto& run : runs)
-        for (const auto& [name, s] : run.values) names.insert(name);
     double until = report.seconds;
-    for (const auto& run : runs) until = std::min(until, run.lastTime());
+    for (const auto& run : runs) {
+        if (run.repeat >= kOtherSeeds) continue;
+        for (const auto& [name, s] : run.values) names.insert(name);
+        until = std::min(until, run.lastTime());
+    }
     for (const auto& name : names) report.findings.push_back(check(name, config, runs, until));
     // When x can't be trusted, a difference in y says nothing either.
     for (auto& f : report.findings) {

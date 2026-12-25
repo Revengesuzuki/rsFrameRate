@@ -71,7 +71,12 @@ int main(int argc, char** argv) {
             std::printf("%s:%s FPS, two runs each, compared with %d FPS\n", file.c_str(),
                         rates.c_str(), config.reference);
             std::fflush(stdout);
-            report = rsfr::compareRuns(config, rsfr::runAll(config));
+            auto runs = rsfr::runAll(config);
+            report = rsfr::compareRuns(config, runs);
+            if (config.engine == rsfr::Config::Godot && report.count(rsfr::Finding::Different) > 0) {
+                for (auto& r : rsfr::runOtherSeeds(config)) runs.push_back(std::move(r));
+                report = rsfr::compareRuns(config, runs);
+            }
         } catch (const std::exception& e) {
             report.problems.push_back(file + ": " + e.what());
         }

@@ -94,8 +94,9 @@ void runCommand(const Config& c, Recording& run) {
 }
 
 std::string probeSettings(const Config& c, const Recording& run) {
+    const long long seed = c.seed + (run.repeat < kOtherSeeds ? 0 : 1 + run.repeat - kOtherSeeds);
     std::string s = "{\"fps\":" + std::to_string(run.rate) + ",\"seconds\":" + exact(c.seconds) +
-                    ",\"seed\":" + std::to_string(c.seed) + ",\"scene\":" + jsonString(c.scene) +
+                    ",\"seed\":" + std::to_string(seed) + ",\"scene\":" + jsonString(c.scene) +
                     ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
@@ -179,18 +180,14 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     run.error = error;
 }
 
-}  // namespace
+Recording planned(int rate, int repeat) {
+    Recording r;
+    r.rate = rate;
+    r.repeat = repeat;
+    return r;
+}
 
-std::vector<Recording> runAll(const Config& config) {
-    std::vector<Recording> runs;
-    for (const int rate : config.rates)
-        for (int k = 0; k < 2; ++k) {
-            Recording r;
-            r.rate = rate;
-            r.repeat = k;
-            runs.push_back(r);
-        }
-
+void play(const Config& config, std::vector<Recording>& runs) {
     const TempDir temp;
     if (config.engine == Config::Godot) {
         const fs::path project = config.dir / config.project;
@@ -219,6 +216,22 @@ std::vector<Recording> runAll(const Config& config) {
     for (int i = 1; i < config.jobs; ++i) workers.emplace_back(work);
     work();
     for (auto& w : workers) w.join();
+}
+
+}  // namespace
+
+std::vector<Recording> runAll(const Config& config) {
+    std::vector<Recording> runs;
+    for (const int rate : config.rates)
+        for (int k = 0; k < 2; ++k) runs.push_back(planned(rate, k));
+    play(config, runs);
+    return runs;
+}
+
+std::vector<Recording> runOtherSeeds(const Config& config) {
+    std::vector<Recording> runs;
+    for (int k = 0; k < 3; ++k) runs.push_back(planned(config.reference, kOtherSeeds + k));
+    play(config, runs);
     return runs;
 }
 
