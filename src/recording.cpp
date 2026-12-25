@@ -10,8 +10,21 @@
 
 namespace rsfr {
 
+std::string_view rsfrPart(std::string_view line) {
+    if (line.starts_with("rsfr ")) return line;
+    // Further into the line only "rsfr t=" counts, and only as a word of its own, so
+    // that a log line that mentions rsfr is not taken for a broken one.
+    for (auto at = line.find("rsfr t="); at != std::string_view::npos; at = line.find("rsfr t=", at + 1)) {
+        const char before = at == 0 ? ' ' : line[at - 1];
+        if (before == ' ' || before == '\t' || before == ':' || before == ']' || before == '|')
+            return line.substr(at);
+    }
+    return {};
+}
+
 bool readLine(std::string_view line, Recording& into, std::string& error) {
-    if (!line.starts_with("rsfr ")) return true;
+    line = rsfrPart(line);
+    if (line.empty()) return true;
     const auto words = splitWords(line.substr(5));
 
     std::optional<double> t, frame;

@@ -82,13 +82,13 @@ void runCommand(const Config& c, Recording& run) {
     const auto r = runProcess(command, c.dir, {}, c.timeout, [&](std::string_view line) {
         std::string error;
         if (bad.empty() && !readLine(line, run, error)) bad = error;
-        if (!line.starts_with("rsfr ")) tail.add(line);
+        if (rsfrPart(line).empty()) tail.add(line);
     });
     run.error = outcome(r, command[0], c.timeout);
     if (!run.error.empty() && r.started) run.error += tail.text();
     if (!run.error.empty()) return;
     // A cut number still looks like a number, so the run can't be trusted.
-    if (r.unfinished.starts_with("rsfr"))
+    if (r.unfinished.starts_with("rsfr") || !rsfrPart(r.unfinished).empty())
         run.error = "the output stops in the middle of a line; flush it before the game quits";
     else if (!bad.empty()) run.error = "bad rsfr line: " + bad;
 }

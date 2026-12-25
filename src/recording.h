@@ -26,8 +26,13 @@ struct Recording {
     double lastTime() const { return frames.empty() ? 0 : frames.back().t; }
 };
 
-// Reads one output line. Lines that don't start with "rsfr " are the game's own
-// and are skipped. Returns false when an rsfr line is malformed.
+// The part of an output line that is meant for this program, or nothing. A line may
+// start with "rsfr ", or an engine's log may have put a date or a category in front:
+// "[2026.12.25-19.05.22:407][250]LogTemp: rsfr t=0.5 frame=30 x=1.25".
+std::string_view rsfrPart(std::string_view line);
+
+// Reads one output line and skips the game's own ones. Returns false when an rsfr
+// line is malformed.
 bool readLine(std::string_view line, Recording& into, std::string& error);
 
 // Does the frame counter advance at the rate we asked for?
