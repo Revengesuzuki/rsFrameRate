@@ -1,6 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.2 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.3 is released, in the private repository.
 Nothing on `main` is newer than the release.
 
 ## Done
@@ -24,13 +24,13 @@ Nothing on `main` is newer than the release.
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that except Godot 4.5 was repeated for 0.2.2.
+  that except Godot 4.5 was repeated for 0.2.3.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.2: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 32 on commit 159234b.
-- The published 0.2.2 files, after downloading them again: the Linux program with the
-  Godot test and two Godot games. The other two are the same files as in the CI run
-  and were not started again. The Unreal game below was tried with 0.2.0.
+  0.2.3: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 37 on commit 423f61c.
+- The published 0.2.3 files, after downloading them again: the Linux program with the
+  Godot test and three Godot games, the Windows and macOS programs with the C++ example
+  (run 1 of `release.yml`). The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
 ### Unreal
@@ -60,9 +60,10 @@ What came out:
   step per frame: `DIFFERENT`. A driven car was `NOT CHECKED`, because the script
   outside often lets two frames pass, and the throttle then starts on another frame.
 
-### Fourth group, the plan
+### Fourth group
 
-Written on 26 December 2026, before the first run at four rates.
+The plan was written on 26 December 2026, before the first run at four rates (commit
+5154aaf).
 
 - **Projects:** from 20 searches on GitHub for GDScript games with a license, changed
   after August 2023, smaller than 60 MB, and not in an earlier group. Sorted by stars,
@@ -83,11 +84,44 @@ Written on 26 December 2026, before the first run at four rates.
   found that changes a watched value by more than the allowance. Each kind of wrong answer
   gets a test that fails before it is fixed.
 
+The result with 0.2.2, and again with the fixes that came out of it:
+
+| Result | 0.2.2 | 0.2.3 |
+|---|---|---|
+| Scenarios | 53 | 53 |
+| No finding | 41 | 42 |
+| Different, and the code depends on the frame rate | 7 | 8 |
+| False alarm | 1 | 0 |
+| `NOT CHECKED` | 3 | 2 |
+| Nothing moved | 1 | 1 |
+| Scenarios with a right hint, of those with a hint | 4 of 5 | 5 of 5 |
+
+- All eight findings are right. With idle code, timers, tweens and animations tied to
+  physics steps in a copy, all rates agree. Four change a value in every frame without delta
+  time, and in four a drawn frame decides in which physics step a jump, a walk or a
+  landing begins.
+- The false alarm: a game pauses itself in its first frame, because the mouse can't be
+  captured without a window. Before that two physics steps fit in at 30 FPS, one at 60 and
+  none at 240. That is `NOT CHECKED` now. The hint there was wrong too.
+- `NOT CHECKED` with 0.2.2: in two projects the probe did not load, because they turn
+  GDScript warnings into errors. One of them has no finding now, the other one is the
+  eighth right finding. The third game calls `randomize()`, so its enemies are somewhere
+  else in every run and hit the player at another time. When two runs happen to agree, it
+  is `DIFFERENT`. That is right too, its speed changes by a fixed step per frame.
+- In the scenario where nothing moved, the ball leaves its place in the scene tree at
+  0.5 s. The report now says that it was last seen then.
+- 28 mistakes on purpose, in 28 projects. Two of them did not reach a watched value. 25 of
+  the other 26 were `DIFFERENT`. The last one sent a position to infinity at 30 FPS, and
+  the run was `NOT CHECKED` for that reason.
+- The mistakes showed two more wrong hints. A wrong delta time in a physics step was
+  called a one-time change, and a jump that lasted 26 ms longer was called an event one
+  frame late. Both are fixed.
+
 ### One event on another frame
 
 Added in 0.2.2, `findOneEvent` in `src/compare.cpp`. It only writes a hint and never
-changes a verdict. Tried on 26 December 2026 with Godot 4.8 in seven projects from
-godot-demo-projects, all without a finding before the changes:
+changes a verdict. Tried on 26 December 2026 with Godot 4.8 in seven of Godot's own demo
+projects, all without a finding before the changes:
 
 - A level restart put into five of them, at 2 or 3 moments while a key is held and at 2
   or 3 when the key goes down: 24 scenarios, all `DIFFERENT`. In 19 the report named one
@@ -95,7 +129,10 @@ godot-demo-projects, all without a finding before the changes:
   no reason. Three of those 4 are in one game.
 - 18 mistakes put in on purpose, mostly the wrong delta time or none, were all found. One
   value got the new hint although it was wrong there: the mistake was in the jump, and
-  the hint stood under the horizontal position.
+  the hint stood under the horizontal position. The reason: with the wrong delta time the
+  player jumps higher at 240 FPS, comes down on the edge of a wall at 2.0 s and is pushed
+  aside. So there was one event, but it followed from the height, which was wrong from
+  1.07 s on. Since 0.2.3 the hint names the value that was different first.
 - 0.2.1 gave the same verdicts and numbers in all 50 scenarios.
 - 300 made-up runs for each kind of motion: the hint came for 93% of the restarts and
   late stops that were `DIFFERENT`, and for 5% of the runs with a speed that is off by
@@ -121,8 +158,8 @@ of its scenarios, so one was dropped and one got another value.
 A finding counts as right when all rates agree after the code in question is tied to
 physics steps in a copy. In the third group that was tried for seven of the eight. One
 value out of 34 was left, a vertical speed in a game with 240 physics steps a second. It
-has spikes that fall between the frames of the slower rates. In the eighth game, a timer ends slow motion, and the step in which it starts is subtracted without
-the time scale. The slow motion then lasts 0.07 s at 30 FPS and 0.36 s at 240.
+has spikes that fall between the frames of the slower rates. In the eighth game, a timer
+ends slow motion, and the step in which it starts is subtracted without the time scale. The slow motion then lasts 0.07 s at 30 FPS and 0.36 s at 240.
 
 The false alarms:
 
@@ -176,8 +213,15 @@ time in physics code, and a fixed step in every frame.
   or a jump that is multiplied by delta time.
 - A constant offset after one event gets a hint instead. The run has to be ahead or behind
   by the same time from one moment on, because the distance alone grows while a player
-  speeds up. Two frames is the limit for "a frame early or late"; above that the report
-  only says that one thing went another way.
+  speeds up. 1.25 frames of the slower rate is the limit for "a frame early or late".
+  Above that the report only says that one thing went another way.
+- A value that stands still after two frames is not a finding, but it isn't `SAME` either.
+  A constant that is wrong from the start would look like that. It doesn't make the other
+  parts of a vector `NOT CHECKED`.
+- The probe is loaded by a second script without any warnings. That one turns warnings off
+  while it loads the probe, and the project gets its own setting back.
+- `release.yml` downloads the Windows and macOS files of a release and runs them once. It
+  is started by hand after publishing.
 - `frame=` is required. Without it nothing shows that the game ran at the rate it was
   asked for.
 - Output that stops in the middle of an `rsfr` line makes the run unusable, because a
@@ -219,8 +263,7 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. False alarms with a fourth group of projects that were not used before, now with a look
-   at the hints too.
+2. Say in the report when `randomize()` is the likely reason for two runs that disagree.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
