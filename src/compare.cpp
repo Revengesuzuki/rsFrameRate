@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "compare.h"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <set>
+
+#include "text.h"
+
+namespace rsfr {
+namespace {
+
+struct Span {
+    double low = 0, high = 0;
+    double size() const { return high - low; }
+};
+
+Span spanOf(const Series& s) {
+    const auto [a, b] = std::minmax_element(
+        s.begin(), s.end(), [](const Sample& x, const Sample& y) { return x.v < y.v; });
+    return {a->v, b->v};
+}
+
+// Removes the jumps of a wrapped angle.
+Series unwrap(Series s, double period) {
+    for (std::size_t i = 1; i < s.size(); ++i)
+        s[i].v = s[i - 1].v + std::remainder(s[i].v - s[i - 1].v, period);
+    return s;
+}
+
+// Lowest and highest reference value between two moments.
+Span spanBetween(const Series& s, double from, double to) {
+    const double a = valueAt(s, from), b = valueAt(s, to);
+    Span r{std::min(a, b), std::max(a, b)};
+    auto it = std::lower_bound(s.begin(), s.end(), from,
+                               [](const Sample& x, double t) { return x.t < t; });
+    for (; it != s.end() && it->t <= to; ++it) {
+        r.low = std::min(r.low, it->v);
+        r.high = std::max(r.high, it->v);
+    }
+    return r;
+}
+
+constexpr double kSameMoment = 1e-6;
+constexpr const char* kRunLength = "(length of the run)";
+
+// Slope of log|change| against log(rate), when the points lie on a line.
+std::optional<double> powerOf(const std::vector<int>& rates, const std::vector<double>& change) {
+    const double n = static_cast<double>(rates.size());
+    double mx = 0, my = 0;
+    std::vector<double> x, y;
+    for (std::size_t i = 0; i < rates.size(); ++i) {
+        if (change[i] * change[0] <= 0) return std::nullopt;
+        x.push_back(std::log(rates[i]));
+        y.push_back(std::log(std::abs(change[i])));
+        mx += x.back() / n;
+        my += y.back() / n;
+    }
+    double xy = 0, xx = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        xy += (x[i] - mx) * (y[i] - my);
+        xx += (x[i] - mx) * (x[i] - mx);
+    }
+    const double slope = xy / xx;
+    for (std::size_t i = 0; i < x.size(); ++i)
+        if (std::abs(y[i] - my - slope * (x[i] - mx)) > 0.1) return std::nullopt;
+    return slope;
+}
+
+// Looks for a stretch where the change per second follows the frame rate. Three
+// steps in a row must agree, so a single coincidence is not enough.
+void measureGrowth(Finding& f, const std::vector<int>& rates, const std::vector<Series>& runs) {
+    if (rates.size() < 3) return;
+    double begin = 0, end = 1e300;
+    for (const auto& s : runs) {
+        begin = std::max(begin, s.front().t);
+        end = std::min(end, s.back().t);
+    }
+    const double step = std::max(2.0 / rates.front(), (end - begin) / 30);
+    Growth current = Growth::Unclear;
+    int streak = 0;
+    for (double t = begin; t + step <= end + kSameMoment; t += step) {
+        std::vector<double> change;
+        for (const auto& s : runs) change.push_back(valueAt(s, t + step) - valueAt(s, t));
+        const auto p = powerOf(rates, change);
+        Growth g = Growth::Unclear;
+        if (p && std::abs(*p - 1) < 0.15) g = Growth::WithRate;
+        if (p && std::abs(*p + 1) < 0.15) g = Growth::AgainstRate;
+        streak = g != Growth::Unclear && g == current ? streak + 1 : 1;
+        current = g;
+        if (g != Growth::Unclear && streak == 3) {
+            f.growth = g;
+            f.from = t - 2 * step;
+            f.to = t + step;
+            for (const auto& s : runs) f.changes.push_back(valueAt(s, f.to) - valueAt(s, f.from));
+            return;
+        }
+    }
+}
+
+const Recording* find(const std::vector<Recording>& runs, int rate, int repeat) {
+    for (const auto& r : runs)
+        if (r.rate == rate && r.repeat == repeat) return &r;
+    return nullptr;
+}
+
+// Every value stops when the run stops, so that is reported once.
+std::optional<Finding> checkLength(const Config& config, const std::vector<Recording>& runs) {
+    const double ref = find(runs, config.reference, 0)->lastTime();
+    const double slack = config.allowanceFor(kRunLength).frames + 1;
+    for (const int rate : config.rates) {
+        const double a = find(runs, rate, 0)->lastTime(), b = find(runs, rate, 1)->lastTime();
+        Finding f;
+        f.name = kRunLength;
+        if (std::abs(a - b) > slack / rate + kSameMoment) {
+            f.reason = "two runs at " + std::to_string(rate) + " FPS ended at " + word(a) + " and " + word(b) + " s";
+            return f;
+        }
+        const double allowed = slack / std::min(rate, config.reference);
+        if (std::abs(a - ref) <= allowed + kSameMoment) continue;
+        f.verdict = Finding::Different;
+        f.rate = rate;
+        f.at = {std::min(a, ref), a, ref, allowed, true};
+        for (const int r : config.rates) f.atEnd.push_back(find(runs, r, 0)->lastTime());
+        return f;
+    }
+    return std::nullopt;
+}
+
+Finding check(const std::string& name, const Config& config, const std::vector<Recording>& runs,
+              double until) {
+    Finding f;
+    f.name = name;
+    const Allowance& allow = config.allowanceFor(name);
+
+    // series[repeat][rate]
+    std::vector<Series> series[2];
+    for (const int rate : config.rates)
+        for (int k = 0; k < 2; ++k) {
+            const auto& values = find(runs, rate, k)->values;
+            const auto it = values.find(name);
+            if (it == values.end()) {
+                f.reason = "never reported at " + std::to_string(rate) + " FPS";
+                return f;
+            }
+            Series s = it->second;
+            while (!s.empty() && s.back().t > until + kSameMoment) s.pop_back();
+            if (s.empty()) {
+                f.reason = "first reported after another run had already ended";
+                return f;
+            }
+            series[k].push_back(allow.period > 0 ? unwrap(std::move(s), allow.period) : std::move(s));
+        }
+
+    // Two runs at one rate must agree before two rates can be compared.
+    for (std::size_t i = 0; i < config.rates.size(); ++i) {
+        const int rate = config.rates[i];
+        if (const auto d = firstDeparture(series[1][i], rate, series[0][i], rate, allow)) {
+            f.reason = "two runs at " + std::to_string(rate) + " FPS already disagree at t=" +
+                       word(d->t) + (d->ended ? "" : " (" + word(d->nearest) + " and " + word(d->value) + ")");
+            return f;
+        }
+    }
+
+    const std::size_t ref = static_cast<std::size_t>(
+        std::find(config.rates.begin(), config.rates.end(), config.reference) - config.rates.begin());
+    for (std::size_t i = 0; i < config.rates.size(); ++i) {
+        if (i == ref) continue;
+        const int rate = config.rates[i];
+        const auto a = firstDeparture(series[0][i], rate, series[0][ref], config.reference, allow);
+        const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow);
+        if (a.has_value() != b.has_value()) {
+            f.reason = "only one of two runs at " + std::to_string(rate) + " FPS is different";
+            return f;
+        }
+        if (a && (f.rate == 0 || a->t < f.at.t)) {
+            f.rate = rate;
+            f.at = *a;
+        }
+    }
+
+    if (f.rate == 0) {
+        bool moved = false;
+        for (const auto& s : series[0]) moved = moved || spanOf(s).size() > 0;
+        f.verdict = moved ? Finding::Same : Finding::Still;
+        return f;
+    }
+    f.verdict = Finding::Different;
+    for (const auto& s : series[0]) {
+        f.atFirst.push_back(valueAt(s, f.at.t));
+        f.atEnd.push_back(s.back().v);
+    }
+    measureGrowth(f, config.rates, series[0]);
+    return f;
+}
+
+}  // namespace
+
+std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
+                                        int refRate, const Allowance& allow) {
+    const double slack = allow.frames / std::min(runRate, refRate);
+    // Floating point noise is never a finding.
+    const Span range = spanOf(ref);
+    const double noise = 1e-6 * std::max({1.0, std::abs(range.low), std::abs(range.high)});
+    const double allowed = std::max({allow.amount, allow.percent / 100 * range.size(), noise});
+
+    for (const Sample& s : run) {
+        if (s.t < ref.front().t - kSameMoment || s.t > ref.back().t + kSameMoment) continue;
+        const Span r = spanBetween(ref, s.t - slack, s.t + slack);
+        double v = s.v;
+        if (allow.period > 0) {
+            const double middle = (r.low + r.high) / 2;
+            v = middle + std::remainder(v - middle, allow.period);
+        }
+        const double nearest = std::clamp(v, r.low, r.high);
+        if (std::abs(v - nearest) > allowed) return Departure{s.t, s.v, nearest, allowed, false};
+    }
+
+    // One frame more than the slack: the last frame of a run may or may not be printed.
+    const double edge = slack + 1.0 / std::min(runRate, refRate) + kSameMoment;
+    if (std::abs(run.back().t - ref.back().t) > edge) {
+        const double t = std::min(run.back().t, ref.back().t);
+        return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
+    }
+    if (std::abs(run.front().t - ref.front().t) > edge) {
+        const double t = std::max(run.front().t, ref.front().t);
+        return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
+    }
+    return std::nullopt;
+}
+
+int Report::count(Finding::Verdict v) const {
+    return static_cast<int>(std::count_if(findings.begin(), findings.end(),
+                                          [v](const Finding& f) { return f.verdict == v; }));
+}
+
+int Report::exitCode() const {
+    if (count(Finding::Different) > 0) return 1;
+    if (!problems.empty() || count(Finding::NotChecked) > 0 || count(Finding::Same) == 0) return 2;
+    return 0;
+}
+
+Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
+    Report report;
+    report.rates = config.rates;
+    report.reference = config.reference;
+
+    for (const int rate : config.rates)
+        for (int k = 0; k < 2; ++k) {
+            const Recording* run = find(runs, rate, k);
+            std::string why = run ? run->error : "missing";
+            if (why.empty()) ranAtRate(*run, why);
+            if (why.empty()) continue;
+            report.problems.push_back(std::to_string(rate) + " FPS: " + why);
+            break;
+        }
+    if (!report.problems.empty()) return report;
+    report.seconds = find(runs, config.reference, 0)->lastTime();
+
+    std::set<std::string> names;
+    for (const auto& run : runs)
+        for (const auto& [name, s] : run.values) names.insert(name);
+    double until = report.seconds;
+    for (const auto& run : runs) until = std::min(until, run.lastTime());
+    for (const auto& name : names) report.findings.push_back(check(name, config, runs, until));
+    if (auto f = checkLength(config, runs)) report.findings.push_back(std::move(*f));
+
+    // A setting for a value nobody reports is most likely a typo.
+    for (const auto& [name, a] : config.allow) {
+        if (name == "*") continue;
+        if (std::none_of(names.begin(), names.end(), [&](const std::string& n) {
+                return n == name || n.starts_with(name + ".");
+            })) {
+            Finding f;
+            f.name = name;
+            f.reason = "listed under [allow] but never reported";
+            report.findings.push_back(f);
+        }
+    }
+    if (names.empty()) report.problems.push_back("the game reported no values");
+
+    std::stable_sort(report.findings.begin(), report.findings.end(),
+                     [](const Finding& a, const Finding& b) {
+                         auto key = [](const Finding& f) {
+                             const int order = f.verdict == Finding::Different    ? 0
+                                               : f.verdict == Finding::NotChecked ? 1
+                                               : f.verdict == Finding::Same       ? 2
+                                                                                  : 3;
+                             return std::pair{order, order == 0 ? f.at.t : 0.0};
+                         };
+                         return key(a) < key(b);
+                     });
+    return report;
+}
+
+}  // namespace rsfr

@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "runner.h"
+
+#include <atomic>
+#include <deque>
+#include <fstream>
+#include <random>
+#include <thread>
+
+#include "godot_probe.h"
+#include "json.h"
+#include "process.h"
+#include "text.h"
+
+namespace fs = std::filesystem;
+
+namespace rsfr {
+namespace {
+
+// A private folder that is removed at the end.
+class TempDir {
+public:
+    TempDir() {
+        std::random_device random;
+        const auto base = fs::temp_directory_path();
+        for (int i = 0; i < 100; ++i) {
+            path = base / ("rsframerate-" + std::to_string(random()));
+            if (fs::create_directory(path)) return;
+        }
+        throw std::runtime_error("can't create a temporary folder in " + base.string());
+    }
+    ~TempDir() {
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    fs::path path;
+};
+
+// "build/game" is meant relative to the config file, "godot" is looked up in PATH.
+std::string programPath(const std::string& name, const fs::path& dir) {
+    if (name.find_first_of("/\\") == std::string::npos) return name;
+    return (dir / fs::path(name)).lexically_normal().string();
+}
+
+// Remembers the end of the output for error messages.
+class Tail {
+public:
+    void add(std::string_view line) {
+        if (trim(line).empty()) return;
+        lines.emplace_back(line.substr(0, 300));
+        if (lines.size() > 5) lines.pop_front();
+    }
+    std::string text() const {
+        std::string out;
+        for (const auto& l : lines) out += "\n      | " + l;
+        return out;
+    }
+
+private:
+    std::deque<std::string> lines;
+};
+
+std::string outcome(const ProcessResult& r, const std::string& program, double timeout) {
+    if (!r.started) return "can't start " + program + ": " + r.error;
+    if (r.timedOut) return "still running after " + word(timeout) + " s";
+    if (!r.error.empty()) return r.error;
+    if (r.exitCode != 0) return "the game ended with exit code " + std::to_string(r.exitCode);
+    return {};
+}
+
+void runCommand(const Config& c, Recording& run) {
+    auto command = c.command;
+    for (auto& w : command)
+        for (std::size_t at; (at = w.find("{fps}")) != std::string::npos;)
+            w.replace(at, 5, std::to_string(run.rate));
+    command[0] = programPath(command[0], c.dir);
+
+    Tail tail;
+    std::string bad;
+    const auto r = runProcess(command, c.dir, {}, c.timeout, [&](std::string_view line) {
+        std::string error;
+        if (bad.empty() && !readLine(line, run, error)) bad = error;
+        if (!line.starts_with("rsfr ")) tail.add(line);
+    });
+    run.error = outcome(r, command[0], c.timeout);
+    if (!run.error.empty() && r.started) run.error += tail.text();
+    if (!run.error.empty()) return;
+    // A cut number still looks like a number, so the run can't be trusted.
+    if (r.unfinished.starts_with("rsfr"))
+        run.error = "the output stops in the middle of a line; flush it before the game quits";
+    else if (!bad.empty()) run.error = "bad rsfr line: " + bad;
+}
+
+std::string probeSettings(const Config& c, const Recording& run) {
+    std::string s = "{\"fps\":" + std::to_string(run.rate) + ",\"seconds\":" + exact(c.seconds) +
+                    ",\"seed\":" + std::to_string(c.seed) + ",\"scene\":" + jsonString(c.scene) +
+                    ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"watch\":[";
+    for (std::size_t i = 0; i < c.watch.size(); ++i)
+        s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
+             ",\"path\":" + jsonString(c.watch[i].second) + "}";
+    s += "],\"input\":[";
+    for (std::size_t i = 0; i < c.input.size(); ++i) {
+        const auto& e = c.input[i];
+        const char* kind = e.kind == InputEvent::Press     ? "press"
+                           : e.kind == InputEvent::Release ? "release"
+                                                           : "mouse";
+        s += std::string(i ? "," : "") + "{\"t\":" + exact(e.t) + ",\"kind\":\"" + kind +
+             "\",\"action\":" + jsonString(e.action) + ",\"x\":" + exact(e.x) + ",\"y\":" + exact(e.y) +
+             ",\"seconds\":" + exact(e.seconds) + "}";
+    }
+    return s + "]}";
+}
+
+void runGodot(const Config& c, const fs::path& temp, Recording& run) {
+    const fs::path project = (c.dir / c.project).lexically_normal();
+    const auto id = std::to_string(run.rate) + "-" + std::to_string(run.repeat);
+    const fs::path settings = temp / (id + ".json"), output = temp / (id + ".txt");
+    const fs::path home = temp / (id + "-user");
+    fs::create_directory(home);
+    std::ofstream(settings, std::ios::binary) << probeSettings(c, run);
+
+    // An empty user:// for every run: old save games can't change the result,
+    // and the run can't touch them.
+    const std::string user = home.string();
+    const std::vector<std::pair<std::string, std::string>> env = {
+#if defined(_WIN32)
+        {"APPDATA", user}, {"LOCALAPPDATA", user},
+#elif defined(__APPLE__)
+        {"HOME", user},
+#else
+        {"XDG_DATA_HOME", user}, {"XDG_CONFIG_HOME", user}, {"XDG_CACHE_HOME", user},
+#endif
+    };
+    const std::string program = programPath(c.godot, c.dir);
+    const std::vector<std::string> command = {
+        program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
+        "--script", (temp / "probe.gd").string(), "--", settings.string(), output.string()};
+
+    Tail tail;
+    const auto r = runProcess(command, project, env, c.timeout,
+                              [&](std::string_view line) { tail.add(line); });
+
+    bool done = false;
+    std::string error;
+    std::ifstream in(output, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (line == "done") done = true;
+        else if (line.starts_with("error ")) error = line.substr(6);
+        else if (std::string bad; !readLine(line, run, bad)) {
+            error = bad;
+            break;
+        }
+    }
+    if (error.empty()) error = outcome(r, program, c.timeout);
+    else {
+        run.error = error;
+        return;
+    }
+    if (error.empty() && !done) error = "the game quit before the scenario was over";
+    if (!error.empty() && r.started) error += tail.text();
+    run.error = error;
+}
+
+}  // namespace
+
+std::vector<Recording> runAll(const Config& config) {
+    std::vector<Recording> runs;
+    for (const int rate : config.rates)
+        for (int k = 0; k < 2; ++k) {
+            Recording r;
+            r.rate = rate;
+            r.repeat = k;
+            runs.push_back(r);
+        }
+
+    const TempDir temp;
+    if (config.engine == Config::Godot) {
+        const fs::path project = config.dir / config.project;
+        if (!fs::exists(project / "project.godot"))
+            throw std::runtime_error("no project.godot in " + project.lexically_normal().string());
+        // Without the import cache Godot can't load most scenes. Creating it writes
+        // into the project, so that is left to the user.
+        if (!fs::exists(project / ".godot"))
+            throw std::runtime_error("the project was never imported; run: " + config.godot +
+                                     " --headless --path " + project.lexically_normal().string() + " --import");
+        std::ofstream(temp.path / "probe.gd", std::ios::binary) << kGodotProbe;
+    }
+
+    std::atomic<std::size_t> next{0};
+    auto work = [&] {
+        for (std::size_t i; (i = next++) < runs.size();) {
+            try {
+                if (config.engine == Config::Godot) runGodot(config, temp.path, runs[i]);
+                else runCommand(config, runs[i]);
+            } catch (const std::exception& e) {
+                runs[i].error = e.what();
+            }
+        }
+    };
+    std::vector<std::thread> workers;
+    for (int i = 1; i < config.jobs; ++i) workers.emplace_back(work);
+    work();
+    for (auto& w : workers) w.join();
+    return runs;
+}
+
+}  // namespace rsfr

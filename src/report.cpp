@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "report.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "json.h"
+#include "text.h"
+
+namespace rsfr {
+namespace {
+
+std::string pad(const std::string& s, std::size_t width) {
+    return s.size() >= width ? s : std::string(width - s.size(), ' ') + s;
+}
+
+std::string row(const std::string& label, const std::vector<std::string>& cells) {
+    std::string out = "    " + label + std::string(label.size() < 14 ? 14 - label.size() : 1, ' ');
+    for (const auto& c : cells) out += ' ' + pad(c, 11);
+    return out + "\n";
+}
+
+std::vector<std::string> words(const std::vector<double>& v) {
+    std::vector<std::string> out;
+    for (const double x : v) out.push_back(word(x));
+    return out;
+}
+
+std::string times(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.2f", v);
+    return buf;
+}
+
+void addDifferent(std::string& out, const Report& r, const Finding& f) {
+    out += "DIFFERENT    " + f.name + "\n";
+    std::vector<std::string> rates;
+    for (const int rate : r.rates) rates.push_back(std::to_string(rate) + " FPS");
+    out += row("", rates);
+    if (f.atFirst.empty()) return void(out += row("game seconds", words(f.atEnd)));
+    out += row("at " + word(f.at.t) + " s", words(f.atFirst));
+    out += row("at the end", words(f.atEnd));
+    if (f.at.ended) {
+        out += "    " + std::to_string(f.rate) + " FPS and " + std::to_string(r.reference) +
+               " FPS don't report it over the same stretch of time.\n";
+    } else {
+        out += "    First at " + std::to_string(f.rate) + " FPS: " + word(f.at.value) + ". The closest " +
+               std::to_string(r.reference) + " FPS gets around that moment is " + word(f.at.nearest) +
+               ", and " + word(f.at.allowed) + " is allowed.\n";
+    }
+    if (f.growth != Growth::Unclear) {
+        const bool with = f.growth == Growth::WithRate;
+        const double ratio = f.changes.back() / f.changes.front();
+        out += "    From " + word(f.from) + " to " + word(f.to) + " s it changes " +
+               times(with ? ratio : 1 / ratio) + " times as much at " +
+               std::to_string(with ? r.rates.back() : r.rates.front()) + " FPS as at " +
+               std::to_string(with ? r.rates.front() : r.rates.back()) + ".\n";
+        out += with ? "    That is what a fixed step per frame looks like, without delta time.\n"
+                    : "    That is what a one-time change multiplied by delta time looks like.\n";
+    }
+}
+
+const char* verdictName(Finding::Verdict v) {
+    switch (v) {
+        case Finding::Same: return "same";
+        case Finding::Still: return "still";
+        case Finding::Different: return "different";
+        case Finding::NotChecked: break;
+    }
+    return "not checked";
+}
+
+std::string list(const std::vector<double>& v) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < v.size(); ++i) out += (i ? "," : "") + exact(v[i]);
+    return out + "]";
+}
+
+}  // namespace
+
+std::string asText(const Report& r) {
+    std::string out;
+    for (const auto& p : r.problems) out += "NOT CHECKED  " + p + "\n";
+    for (const auto& f : r.findings) {
+        switch (f.verdict) {
+            case Finding::Different: addDifferent(out, r, f); break;
+            case Finding::NotChecked: out += "NOT CHECKED  " + f.name + ": " + f.reason + "\n"; break;
+            case Finding::Same: out += "SAME         " + f.name + "\n"; break;
+            case Finding::Still: out += "NEVER MOVED  " + f.name + "\n"; break;
+        }
+    }
+    if (!r.findings.empty()) {
+        out += "\n" + std::to_string(r.count(Finding::Different)) + " different, " +
+               std::to_string(r.count(Finding::NotChecked)) + " not checked, " +
+               std::to_string(r.count(Finding::Same)) + " same, " +
+               std::to_string(r.count(Finding::Still)) + " never moved, over " + word(r.seconds) +
+               " s of game time\n";
+    }
+    if (r.exitCode() == 2 && r.problems.empty() && r.count(Finding::NotChecked) == 0)
+        out += "No value moved, so this scenario proves nothing.\n";
+    return out;
+}
+
+std::string asJson(const Report& r, const std::string& scenario) {
+    std::string out = "{\"tool\":\"rsframerate\",\"version\":" + jsonString(RSFR_VERSION) +
+                      ",\"scenario\":" + jsonString(scenario) + ",\"exitCode\":" +
+                      std::to_string(r.exitCode()) + ",\"reference\":" + std::to_string(r.reference) +
+                      ",\"rates\":[";
+    for (std::size_t i = 0; i < r.rates.size(); ++i)
+        out += (i ? "," : "") + std::to_string(r.rates[i]);
+    out += "],\"seconds\":" + exact(r.seconds) + ",\"problems\":[";
+    for (std::size_t i = 0; i < r.problems.size(); ++i) out += (i ? "," : "") + jsonString(r.problems[i]);
+    out += "],\"values\":[";
+    for (std::size_t i = 0; i < r.findings.size(); ++i) {
+        const auto& f = r.findings[i];
+        out += std::string(i ? "," : "") + "\n{\"name\":" + jsonString(f.name) + ",\"verdict\":\"" +
+               verdictName(f.verdict) + "\"";
+        if (!f.reason.empty()) out += ",\"reason\":" + jsonString(f.reason);
+        if (f.verdict == Finding::Different) {
+            out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +
+                   ",\"allowed\":" + exact(f.at.allowed) + ",\"stoppedReporting\":" +
+                   (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
+                   ",\"atEnd\":" + list(f.atEnd);
+            if (f.growth != Growth::Unclear)
+                out += std::string(",\"growth\":") +
+                       (f.growth == Growth::WithRate ? "\"with rate\"" : "\"against rate\"") +
+                       ",\"from\":" + exact(f.from) + ",\"to\":" + exact(f.to) +
+                       ",\"changes\":" + list(f.changes);
+        }
+        out += "}";
+    }
+    return out + "]}";
+}
+
+}  // namespace rsfr

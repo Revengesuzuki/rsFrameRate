@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "config.h"
+#include "recording.h"
+
+namespace rsfr {
+
+// Where one series leaves the range that another one allows.
+struct Departure {
+    double t = 0;
+    double value = 0;
+    double nearest = 0;  // closest reference value inside the timing slack
+    double allowed = 0;
+    bool ended = false;  // the value stopped being reported
+};
+
+// Checks every sample of `run` against `ref`. Both must not be empty.
+std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
+                                        int refRate, const Allowance& allow);
+
+enum class Growth {
+    Unclear,
+    WithRate,     // change per second is proportional to the frame rate
+    AgainstRate,  // inversely proportional
+};
+
+struct Finding {
+    enum Verdict { Same, Still, Different, NotChecked };
+
+    std::string name;
+    Verdict verdict = NotChecked;
+    std::string reason;  // for NotChecked
+
+    // For Different: the earliest departure over all rates.
+    int rate = 0;
+    Departure at;
+    std::vector<double> atFirst;  // one per rate, at the moment of the departure
+    std::vector<double> atEnd;
+
+    Growth growth = Growth::Unclear;
+    double from = 0, to = 0;      // the stretch the growth was measured on
+    std::vector<double> changes;  // one per rate over that stretch
+};
+
+struct Report {
+    std::vector<int> rates;
+    int reference = 0;
+    double seconds = 0;  // game time covered by the reference run
+    std::vector<Finding> findings;
+    std::vector<std::string> problems;  // reasons why nothing could be compared
+
+    int count(Finding::Verdict v) const;
+    // 0 all the same, 1 something differs, 2 something could not be checked
+    int exitCode() const;
+};
+
+// `runs` holds two repeats per rate.
+Report compareRuns(const Config& config, const std::vector<Recording>& runs);
+
+}  // namespace rsfr
