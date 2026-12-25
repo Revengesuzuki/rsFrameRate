@@ -60,6 +60,29 @@ What came out:
   step per frame: `DIFFERENT`. A driven car was `NOT CHECKED`, because the script
   outside often lets two frames pass, and the throttle then starts on another frame.
 
+### Fourth group, the plan
+
+Written on 26 December 2026, before the first run at four rates.
+
+- **Projects:** from 20 searches on GitHub for GDScript games with a license, changed
+  after August 2023, smaller than 60 MB, and not in an earlier group. Sorted by stars,
+  without editors, plugins, card games and the like. 230 were downloaded. Left out:
+  Godot 3, C# and native extensions, and games where nothing moves in a scenario of three
+  seconds with a few keys.
+- **Scenarios:** 53 in 51 projects, with 0.2.2, Godot 4.8 and the default allowance.
+  Rotations get `1% radians`, as `scan` suggests. The values were picked from a list of
+  everything that moves, made at 30 and 60 FPS, without looking at which ones differ. In
+  two of the projects that list already failed, because the probe script did not load. The
+  names stay out of the repository. The SHA-256 of all scenario files in a row is
+  `16d94d3ec8cc635d0569f46717ea18ac631e5e73b4884a65bde718e65c937160`.
+- **Right or wrong:** a finding is right when the code explains it and all rates agree
+  after that code is tied to physics steps in a copy. Everything else is a false alarm. A
+  hint is right when it describes what the code does.
+- **Mistakes on purpose:** one each in at least 20 of the projects without a finding.
+- **Good enough:** at most 3 false alarms, at least 8 of 10 hints right, and every mistake
+  found that changes a watched value by more than the allowance. Each kind of wrong answer
+  gets a test that fails before it is fixed.
+
 ### One event on another frame
 
 Added in 0.2.2, `findOneEvent` in `src/compare.cpp`. It only writes a hint and never
