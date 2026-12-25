@@ -36,6 +36,9 @@ var turned := 0.0
 var turned_right := 0.0
 var look := 0.0
 var look_wrong := 0.0
+var walked := Vector2()
+var home: Node
+var since_home := 0.0
 var clock := 0
 var dice := 0.0
 var saves := 0
@@ -43,6 +46,7 @@ var label := "x"
 
 func _ready() -> void:
 	dice = randf()
+	home = get_tree().current_scene
 	saves = 1 if FileAccess.file_exists("user://save") else 0
 	FileAccess.open("user://save", FileAccess.WRITE).store_line("x")
 	create_tween().tween_property(self, "rotation", 1.0, 1.0)
@@ -54,6 +58,8 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	clock = Time.get_ticks_msec()
+	if home:
+		since_home += delta
 	if Input.is_action_pressed("turn"):
 		turned += 0.02
 		turned_right += 1.2 * delta
@@ -61,6 +67,7 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if Input.is_action_pressed("walk"):
 		position.x += 200.0 * delta
+		walked += Vector2.from_angle(look * 0.01) * 200.0 * delta
 )";
 
 constexpr const char* kScenario = R"([run]
@@ -75,6 +82,8 @@ clock = Player:clock
 dice = Player:dice
 saves = Player:saves
 player = Player:position
+walked = Player:walked
+since_home = Player:since_home
 tween = /root/Main/Player:rotation
 [input]
 1/2 = press turn
@@ -148,6 +157,8 @@ int main(int argc, char** argv) {
     CHECK(has("NEVER MOVED  dice"));   // the seed is fixed
     CHECK(has("NEVER MOVED  saves"));  // user:// starts empty
     CHECK(has("SAME         player.x"));
+    CHECK(has("SAME         walked.x") && has("SAME         walked.y"));
+    CHECK(has("SAME         since_home"));  // current_scene is set in _ready
     CHECK(has("SAME         tween"));
     if (failures) std::puts(output.c_str());
 
