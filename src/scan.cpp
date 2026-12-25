@@ -47,7 +47,13 @@ std::string shortName(const std::string& path, std::set<std::string>& used) {
 int rank(const Finding& f) {
     switch (f.verdict) {
         case Finding::Different:
-            return f.growth == Growth::Shrinks ? 2 : f.growth == Growth::Unclear ? 1 : 0;
+            switch (f.growth) {
+                case Growth::Shrinks:
+                case Growth::Late: return 2;
+                case Growth::Unclear:
+                case Growth::Once: return 1;
+                default: return 0;
+            }
         case Finding::Same: return 3;
         case Finding::Still: return 4;
         case Finding::NotChecked: break;

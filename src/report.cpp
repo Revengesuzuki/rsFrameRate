@@ -27,9 +27,9 @@ std::vector<std::string> words(const std::vector<double>& v) {
     return out;
 }
 
-std::string times(double v) {
+std::string times(double v, int digits = 2) {
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%.2f", v);
+    std::snprintf(buf, sizeof buf, "%.*f", digits, v);
     return buf;
 }
 
@@ -53,6 +53,16 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
         out += "    The difference shrinks with the length of a frame. That is what delta time in\n"
                "    a simple step-by-step calculation looks like. If it is small enough for your\n"
                "    game, allow it under [allow].\n";
+    } else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta) {
+        out += "    From about " + times(f.from, 1) + " s on it is " + word(std::abs(f.offset)) +
+               (f.offset > 0 ? " higher" : " lower") + " at " + std::to_string(f.rate) + " FPS, and that stays so.\n";
+        if (f.growth == Growth::Late)
+            out += "    The value moves that far in about " + times(f.delay * 1000, 0) + " ms. One event a frame early or\n"
+                   "    late leaves that behind, such as a restart or the end of an animation.\n";
+        else if (f.growth == Growth::OnceTimesDelta)
+            out += "    That is what a one-time change multiplied by delta time looks like.\n";
+        else
+            out += "    So one thing went another way there, for example a hit or a collision.\n";
     } else if (f.growth != Growth::Unclear) {
         const bool with = f.growth == Growth::WithRate;
         const double ratio = f.changes.back() / f.changes.front();
@@ -127,6 +137,12 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
                    ",\"atEnd\":" + list(f.atEnd);
             if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
+            else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta)
+                out += std::string(",\"growth\":") +
+                       (f.growth == Growth::Late   ? "\"one late event\""
+                        : f.growth == Growth::Once ? "\"one-time change\""
+                                                   : "\"one-time change with delta\"") +
+                       ",\"from\":" + exact(f.from) + ",\"offset\":" + exact(f.offset);
             else if (f.growth != Growth::Unclear)
                 out += std::string(",\"growth\":") +
                        (f.growth == Growth::WithRate ? "\"with rate\"" : "\"against rate\"") +

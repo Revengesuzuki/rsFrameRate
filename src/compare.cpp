@@ -100,7 +100,8 @@ std::optional<double> powerOf(const std::vector<int>& rates, const std::vector<d
 
 // Do the values lie on a line over the frame time, so that they meet somewhere
 // as the rate goes up? A step that is right but coarse behaves like that.
-bool shrinksWithFrameTime(const std::vector<int>& rates, const std::vector<double>& v) {
+// `tolerance` is a share of the distance between the lowest and the highest value.
+bool shrinksWithFrameTime(const std::vector<int>& rates, const std::vector<double>& v, double tolerance) {
     const double n = static_cast<double>(rates.size());
     double mx = 0, my = 0, xy = 0, xx = 0;
     for (std::size_t i = 0; i < v.size(); ++i) {
@@ -115,14 +116,123 @@ bool shrinksWithFrameTime(const std::vector<int>& rates, const std::vector<doubl
     const double spread = *high - *low;
     if (spread <= 0) return false;
     for (std::size_t i = 0; i < v.size(); ++i)
-        if (std::abs(v[i] - my - xy / xx * (1.0 / rates[i] - mx)) > 0.1 * spread) return false;
+        if (std::abs(v[i] - my - xy / xx * (1.0 / rates[i] - mx)) > tolerance * spread) return false;
     return true;
+}
+
+// Where a value goes from 0 to `size` in one step, comparing it before and after a short
+// time or a gap. Nothing if less than 70% of the way is made there.
+std::optional<double> placeOfChange(const Series& s, double apart, double size) {
+    Series change;
+    for (std::size_t i = 0, k = 0; i < s.size(); ++i) {
+        const double before = s[i].t - apart + kSameMoment;
+        while (k < i && s[k + 1].t <= before) ++k;
+        if (s[k].t <= before) change.push_back({s[i].t, (s[i].v - s[k].v) / size});
+    }
+    const double most = change.empty() ? 0 : spanOf(change).high;
+    if (most < 0.7) return std::nullopt;
+    const auto top = [&](const Sample& x) { return x.v > most - 0.05; };
+    return (std::find_if(change.begin(), change.end(), top)->t +
+            std::find_if(change.rbegin(), change.rend(), top)->t) / 2;
+}
+
+// Does the distance to the reference change in one place and then stay? A restart or an
+// animation that ends one frame later leaves that behind. A small error in speed ends the
+// same way when the value stops, but there the distance builds up bit by bit.
+void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
+    constexpr double kNear = 0.1;  // seconds
+    const Allowance& allow = config.allowanceFor(f.name);
+    const Series& base = runs[ref];
+    Growth growth = Growth::Unclear;
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const int rate = config.rates[i];
+        const double frame = 1.0 / std::min(rate, config.reference);
+        const auto d = i == ref ? std::nullopt : firstDeparture(runs[i], rate, base, config.reference, allow);
+        if (!d) continue;
+        const double slack = allow.frames * frame, settled = d->t + slack;
+        if (d->ended || settled + 2 * kNear > base.back().t) return;
+
+        // In the middle, because the two runs also jump or turn at slightly different moments.
+        const auto apart = [&](double from) {
+            std::vector<double> v;
+            for (int k = 0; k <= 12; ++k) {
+                const double t = from + kNear * k / 12;
+                v.push_back(valueAt(runs[i], t) - valueAt(base, t));
+            }
+            std::nth_element(v.begin(), v.begin() + 6, v.end());
+            return v[6];
+        };
+        const double offset = apart(settled);
+        if (std::abs(offset) <= d->allowed) return;
+        Series moved;
+        for (const Sample& s : runs[i])
+            if (s.t >= d->t) moved.push_back({s.t, s.v - offset});
+        const auto again = firstDeparture(moved, rate, base, config.reference,
+                                          {std::abs(offset) / 3, 0, allow.frames, allow.period});
+        if (again && !again->ended) return;
+
+        // The speed of the reference, when two halves of the stretch agree on it.
+        const auto speed = [&](double from) {
+            const double a = valueAt(base, from), b = valueAt(base, from + kNear / 2), c = valueAt(base, from + kNear);
+            const double first = (b - a) / (kNear / 2), second = (c - b) / (kNear / 2);
+            const double low = std::min(std::abs(first), std::abs(second)), high = std::max(std::abs(first), std::abs(second));
+            return first * second > 0 && low > high / 2 ? (first + second) / 2 : 0.0;
+        };
+
+        // Either the distance changes in one place, or the run gets ahead or behind there by
+        // a fixed time. A player who has to speed up again after a restart shows the second.
+        Series distance, lead;
+        std::vector<double> speeds;
+        for (double t = std::max(base.front().t, runs[i].front().t); t <= d->t; t += frame / 4) {
+            distance.push_back({t, apart(t)});
+            if (speed(t) != 0) speeds.push_back(std::abs(speed(t)));
+        }
+        if (distance.empty()) return;
+        // Not the highest speed, that one may be the jump back to the start.
+        std::sort(speeds.begin(), speeds.end());
+        const double usual = speeds.empty() ? 0 : speeds[speeds.size() * 3 / 4];
+        double full = 0;
+        for (const Sample& s : distance) {
+            const double v = speed(s.t);
+            if (s.t + kNear > d->t || std::abs(v) <= usual / 5 || std::abs(v) >= usual * 2) continue;
+            lead.push_back({s.t, s.v / v});
+            if (s.t > d->t - 0.5) full = std::max(full, std::abs(v));
+        }
+        // When the value slows down the distance stays, so the lead counts at full speed.
+        while (!lead.empty() && std::abs(speed(lead.back().t)) < 0.95 * full) lead.pop_back();
+
+        auto moment = placeOfChange(distance, kNear, offset);
+        double delay = 0;
+        if (moment) {
+            const double around = std::max(std::abs(speed(*moment - 1.5 * kNear)), std::abs(speed(*moment + kNear / 2)));
+            if (std::abs(offset) <= slack * around) delay = std::abs(offset) / around;
+        }
+        const bool jumps = moment && delay == 0;
+        if (!jumps && !lead.empty()) {
+            const Sample end = lead.back();
+            lead.insert(lead.begin(), {lead.front().t - kNear, 0});  // it stood still before
+            const bool fits = end.v * speed(end.t) * offset > 0 && std::abs(end.v) <= slack;
+            if (const auto m = fits ? placeOfChange(lead, kNear, end.v) : std::nullopt) {
+                moment = m;
+                delay = std::abs(end.v);
+            }
+        }
+        if (!moment) return;
+        if (rate == f.rate) {
+            f.from = *moment;
+            f.offset = offset;
+            f.delay = delay;
+        }
+        if (growth != Growth::Once) growth = jumps ? Growth::Once : Growth::Late;
+    }
+    f.growth = growth;
 }
 
 // Looks for a stretch where the change per second follows the frame rate. Three
 // steps in a row must agree, so a single coincidence is not enough.
-void measureGrowth(Finding& f, const std::vector<int>& rates, const std::vector<Series>& runs) {
-    if (rates.size() < 3) return;
+void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
+    const auto& rates = config.rates;
+    if (rates.size() < 3) return findOneEvent(f, config, runs, ref);
     double begin = 0, end = 1e300;
     for (const auto& s : runs) {
         begin = std::max(begin, s.front().t);
@@ -149,6 +259,11 @@ void measureGrowth(Finding& f, const std::vector<int>& rates, const std::vector<
         }
     }
 
+    findOneEvent(f, config, runs, ref);
+
+    // Whole physics steps, one lost here and one won there, come close to a line. Braking
+    // in coarse steps and a jump multiplied by delta time lie on it.
+    const double tolerance = f.growth == Growth::Unclear ? 0.1 : 0.03;
     // Smoothing by a fixed factor fits for a moment too, so most of the run has to.
     int apart = 0, fits = 0;
     for (double t = f.at.t; t <= end + kSameMoment; t += step) {
@@ -157,9 +272,11 @@ void measureGrowth(Finding& f, const std::vector<int>& rates, const std::vector<
         const auto [low, high] = std::minmax_element(v.begin(), v.end());
         if (*high - *low <= f.at.allowed) continue;
         ++apart;
-        fits += shrinksWithFrameTime(rates, v);
+        fits += shrinksWithFrameTime(rates, v, tolerance);
     }
-    if (apart >= 3 && fits >= 0.8 * apart) f.growth = Growth::Shrinks;
+    if (apart < 3 || fits < 0.8 * apart) return;
+    if (f.growth == Growth::Once) f.growth = Growth::OnceTimesDelta;
+    else f.growth = Growth::Shrinks;
 }
 
 const Recording* find(const std::vector<Recording>& runs, int rate, int repeat) {
@@ -317,7 +434,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         f.atFirst.push_back(valueAt(s, f.at.t));
         f.atEnd.push_back(s.back().v);
     }
-    measureGrowth(f, config.rates, series[0]);
+    measureGrowth(f, config, series[0], ref);
     return f;
 }
 
