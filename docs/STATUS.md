@@ -1,6 +1,6 @@
 # Status
 
-Last updated 25 December 2026. Version 0.2.1 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.2 is released, in the private repository.
 Nothing on `main` is newer than the release.
 
 ## Done
@@ -23,12 +23,13 @@ Nothing on `main` is newer than the release.
 ## Tested on
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
-  undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests.
+  undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
+  that except Godot 4.5 was repeated for 0.2.2.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.1: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 28 on commit e92eb47.
-- The published 0.2.1 files, after downloading them again: the Linux program with the
-  Godot test and three Godot games. The other two are the same files as in the CI run
+  0.2.2: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 32 on commit 159234b.
+- The published 0.2.2 files, after downloading them again: the Linux program with the
+  Godot test and two Godot games. The other two are the same files as in the CI run
   and were not started again. The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
@@ -58,6 +59,24 @@ What came out:
 - A box in free fall: `SAME` at all four rates, both runs agree. A counter with a fixed
   step per frame: `DIFFERENT`. A driven car was `NOT CHECKED`, because the script
   outside often lets two frames pass, and the throttle then starts on another frame.
+
+### One event on another frame
+
+Added in 0.2.2, `findOneEvent` in `src/compare.cpp`. It only writes a hint and never
+changes a verdict. Tried on 26 December 2026 with Godot 4.8 in seven projects from
+godot-demo-projects, all without a finding before the changes:
+
+- A level restart put into five of them, at 2 or 3 moments while a key is held and at 2
+  or 3 when the key goes down: 24 scenarios, all `DIFFERENT`. In 19 the report named one
+  event. In one it said that the difference shrinks with the frame time, and in 4 it gave
+  no reason. Three of those 4 are in one game.
+- 18 mistakes put in on purpose, mostly the wrong delta time or none, were all found. One
+  value got the new hint although it was wrong there: the mistake was in the jump, and
+  the hint stood under the horizontal position.
+- 0.2.1 gave the same verdicts and numbers in all 50 scenarios.
+- 300 made-up runs for each kind of motion: the hint came for 93% of the restarts and
+  late stops that were `DIFFERENT`, and for 5% of the runs with a speed that is off by
+  1 to 20%. The program for these runs is not in the repository.
 
 ### False alarms
 
@@ -132,6 +151,10 @@ time in physics code, and a fixed step in every frame.
   The probe looks at the scale at several points and takes the one that fits a frame.
 - A constant offset after a restart stays a finding. Allowing it would also hide a dash
   or a jump that is multiplied by delta time.
+- A constant offset after one event gets a hint instead. The run has to be ahead or behind
+  by the same time from one moment on, because the distance alone grows while a player
+  speeds up. Two frames is the limit for "a frame early or late"; above that the report
+  only says that one thing went another way.
 - `frame=` is required. Without it nothing shows that the game ran at the rate it was
   asked for.
 - Output that stops in the middle of an `rsfr` line makes the run unusable, because a
@@ -171,10 +194,10 @@ time in physics code, and a fixed step in every frame.
 
 ## Next
 
-1. A hint for a value that keeps a constant offset after one late event, such as a
-   restart or the end of an animation. It would stay `DIFFERENT`, but say why.
-2. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
+1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
+2. False alarms with a fourth group of projects that were not used before, now with a look
+   at the hints too.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
