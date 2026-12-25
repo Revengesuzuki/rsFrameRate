@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 25 December 2026
 
+- An `rsfr` line is also found behind the date and category that an engine's log puts in
+  front of it. That makes scenarios with packaged Unreal games possible, and the readme
+  has the options for them.
 - Godot scenes are loaded the way the game itself changes scenes. In 0.1.0 a script
   that uses `current_scene` in `_ready` did not find it, and in one game the player
   never moved.

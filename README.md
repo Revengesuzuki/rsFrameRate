@@ -56,7 +56,8 @@ std::printf("rsfr t=%.9f frame=%d health=%g x=%g\n", time, frame, health, x);
 ```
 
 `t` is game time in seconds, `frame` counts updates. Everything after that is
-yours. Other output is ignored.
+yours. Other output is ignored. If your logger puts a date or a category in front of
+the line, that is fine as long as `t=` comes first.
 
 ```ini
 # arena.rsfr
@@ -124,11 +125,30 @@ player = Player:position
 Take the lines that matter to a player and leave out the rest. A scan never fails
 because of what it finds, since many of those differences are harmless.
 
+## An Unreal game
+
+Unreal can already run with a fixed step and without a window. The game has to do two
+things itself: play the scenario, and write the `rsfr` line to its log once per frame.
+
+```ini
+[run]
+command = Linux/MyGame.sh -nullrhi -nosound -unattended -UseFixedTimeStep -FPS={fps} -seconds=5
+```
+
+`-seconds=5` closes the game after five seconds of game time. Don't leave out
+`-UseFixedTimeStep`: with `-FPS` alone the game follows the real clock. Unreal's own
+frame counter also runs while the game is paused, so for `frame` count the frames in
+which game time moves.
+
+This was tried with packaged Development builds on Linux, see below. The editor,
+Shipping builds and Windows were not. There is no `[watch]`, `[input]` or `scan` for
+Unreal.
+
 ## On GitHub Actions
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.1.0
+- uses: Revengesuzuki/rsFrameRate@v0.2.0
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -185,9 +205,13 @@ moved. `--json FILE` writes the same results for scripts.
   game picks new random numbers in every run.
 - 21 frame rate mistakes put into copies of those projects on purpose. All were found.
 
+- One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
+  game moved it forward and had it print the lines into its log. A falling box came out
+  the same at every rate, and a counter that the script raised by a fixed step per frame
+  was found. The options above also work in a packaged Unreal 4.27 game.
+
 The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
-(ARM). The game projects above were only tried on Linux. Unreal, Unity and Godot 3
-are not supported.
+(ARM). The games above were only tried on Linux. Unity and Godot 3 are not supported.
 
 Known limits:
 
