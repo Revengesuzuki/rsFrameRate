@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 - 26 December 2026
+
+- When a value keeps a constant distance after one event, the report says so and gives
+  the approximate time. Examples are a level restart or an animation that ends one frame
+  later, and a hit that only one frame rate sees. The value stays `DIFFERENT`.
+- A single jump multiplied by delta time gets its own explanation. Before, the report
+  called it a coarse calculation and suggested to allow it.
+
 ## 0.2.1 - 25 December 2026
 
 - A Godot value that depends on random numbers is no longer reported as a frame rate

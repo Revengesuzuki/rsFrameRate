@@ -148,7 +148,7 @@ Unreal.
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.1
+- uses: Revengesuzuki/rsFrameRate@v0.2.2
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -179,6 +179,19 @@ that jump from one end to the other. Moving under gravity in a variable step giv
 slightly different jumps at each rate; whether 3% is fine is your call. When the
 difference shrinks with the length of a frame, which is typical for that case, the
 report says so.
+
+A value can also end up a fixed distance away after one event: a level restarts or an
+animation ends one frame later, and the player stands one step further on. That stays
+`DIFFERENT`, but the report says about when it happened:
+
+```
+    From about 1.0 s on it is 5 lower at 30 FPS, and that stays so.
+    The value moves that far in about 17 ms. One event a frame early or
+    late leaves that behind, such as a restart or the end of an animation.
+```
+
+It is a guess from the numbers. A speed that is off by a few percent for a moment can
+look the same.
 
 ## What the answers mean
 
