@@ -13,6 +13,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// The warning that counts as an error here is meant for the project, not for the probe.
 constexpr const char* kProject = R"(config_version=5
 [application]
 config/name="rsframerate test"
@@ -20,6 +21,8 @@ run/main_scene="res://main.tscn"
 [input]
 turn={"deadzone":0.5,"events":[]}
 walk={"deadzone":0.5,"events":[]}
+[debug]
+gdscript/warnings/unsafe_call_argument=2
 )";
 
 constexpr const char* kScene = R"([gd_scene load_steps=2 format=3]
@@ -77,7 +80,7 @@ var time := 0.0
 var body := CharacterBody2D.new()
 
 func _ready() -> void:
-	for node in [Area2D.new(), body]:
+	for node: Node in [Area2D.new(), body]:
 		var shape := CollisionShape2D.new()
 		shape.shape = CircleShape2D.new()
 		node.add_child(shape)

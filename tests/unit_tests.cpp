@@ -139,6 +139,7 @@ void testVerdicts() {
     // delta applied to something that is already per frame, like mouse travel
     const auto twice = one([](double, double dt, double v) { return v + 100 * dt * dt; });
     CHECK(twice.findings.at(0).growth == Growth::AgainstRate);
+    CHECK(has(asText(twice), "delta time where it doesn't belong") && !has(asText(twice), "one-time"));
 
     // Smoothing by a fixed factor depends on the rate but not in proportion.
     const auto lerp = one([](double, double, double v) { return v + (1 - v) * 0.1; });
@@ -235,6 +236,36 @@ void testOneLateEvent() {
     const auto hit = only([](double t, int rate) { return t < 1 || rate == 30 ? 100.0 : 90.0; });
     CHECK(hit.growth == Growth::Once && hit.offset == 10 && std::abs(hit.from - 1) < 0.05);
 
+    // A jump lasts 26 ms longer at 240 FPS. That is more than one frame of either rate,
+    // so no single frame explains it.
+    const auto longer = only([](double t, int rate) {
+        const double lands = rate == 240 ? 1.526 : 1.5;
+        return t < 1 ? 0 : 500 * (std::min(t, lands) - 1);
+    });
+    CHECK(longer.growth == Growth::Once);
+
+    // A jump is too high at 240 FPS, and the player lands somewhere else because of it.
+    // The hint for x has to lead to y, where the mistake is.
+    auto landing = play(basic(), [](double t, double dt, double) {
+        return std::max(0.0, (t - 1) * (2 - t)) * (dt < 0.005 ? 80 : 40);
+    }, 3);
+    for (auto& r : landing) {
+        r.values["p.y"] = r.values["v"];
+        r.values.erase("v");
+        for (const auto& s : r.values["p.y"])
+            r.values["p.x"].push_back({s.t, r.rate == 240 && s.t > 2 ? 9.6 : 10.0 * std::min(s.t, 1.0)});
+    }
+    const auto l = compareRuns(basic(), landing);
+    CHECK(l.exitCode() == 1 && l.findings.at(1).name == "p.x" && l.findings.at(1).growth == Growth::Once);
+    CHECK(l.findings.at(1).earlier == "p.y" && l.findings.at(0).earlier.empty());
+    CHECK(has(asText(l), "p.y was different before that") && has(asJson(l, "x"), "\"earlier\":\"p.y\""));
+
+    for (auto& r : landing)
+        for (auto& s : r.values["p.x"])
+            if (s.t > 2) s.v = 10 + 12 * std::min(s.t - 2, 0.5) - (r.rate == 240 ? 0.2 : 0);
+    const auto walk = compareRuns(basic(), landing);
+    CHECK(walk.findings.at(1).growth == Growth::Late && walk.findings.at(1).earlier == "p.y");
+
     // Mistakes that also end in a constant distance, but don't come from one event.
     const auto c = basic();
     const auto dash = compareRuns(c, play(c, [](double t, double dt, double v) {
@@ -295,6 +326,28 @@ void testUnreliableRuns() {
         if (r.rate == 240) r.values["v"].resize(240);
     const auto g = compareRuns(c, gone);
     CHECK(g.exitCode() == 1 && g.findings.at(0).at.ended);
+
+    // It disappears at every rate, so the rest of the run was not compared.
+    auto freed = play(c, fine);
+    for (auto& r : freed) r.values["v"].resize(r.rate / 2);
+    const auto d = compareRuns(c, freed);
+    CHECK(d.exitCode() == 0 && has(asText(d), "SAME         v (last seen at 0.5 s)\n"));
+    CHECK(has(asJson(d, "x"), "\"lastSeen\":0.5"));
+    CHECK(!has(asText(compareRuns(c, play(c, fine))), "last seen"));
+
+    // The game pauses itself in its first frame. One, two or no physics steps ran before.
+    const auto paused = compareRuns(c, play(c, [](double, double dt, double) { return std::floor(dt * 60 + 1e-6); }));
+    CHECK(paused.exitCode() == 2 && has(paused.findings.at(0).reason, "only changes in the first two frames"));
+    const auto starts = compareRuns(c, play(c, [](double t, double dt, double) { return std::floor(dt * 60 + 1e-6) + (t > 1); }));
+    CHECK(starts.exitCode() == 1);
+
+    // That says nothing against the other parts of a vector.
+    auto lands = play(c, [](double, double dt, double) { return std::floor(dt * 60 + 1e-6); });
+    for (auto& r : lands) {
+        r.values["p.y"] = r.values["v"];
+        for (const auto& s : r.values["v"]) r.values["p.x"].push_back({s.t, s.t * r.rate});
+    }
+    CHECK(compareRuns(c, lands).exitCode() == 1 && compareRuns(c, lands).findings.at(0).name == "p.x");
 
     // One run is shorter: one finding for the run, none for its values.
     auto shorter = play(c, fine);
