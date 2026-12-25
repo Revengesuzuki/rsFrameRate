@@ -17,6 +17,8 @@ class Probe extends Node:
 	var started := false
 	var next := 0
 	var mice := []
+	var physics_moves := true
+	var ticks := 60  # physics steps per second in the project
 	var checked := {}
 	var found := []
 
@@ -38,23 +40,26 @@ class Probe extends Node:
 			fail("can't load the scene '%s'" % path)
 			return
 		seed(int(cfg.seed))
-		var scene = packed.instantiate()
-		get_tree().root.add_child(scene)
-		get_tree().current_scene = scene
+		# The way a game does it. Scripts can then use current_scene in _ready.
+		get_tree().change_scene_to_packed(packed)
+		get_tree().node_added.connect(scene_added)
 		# Last in every frame, so it sees what the game left behind.
 		process_priority = 0x7fffffff
 		process_mode = Node.PROCESS_MODE_ALWAYS
-		get_tree().root.move_child(self, -1)
 		send_input()
-		started = true
+
+	# Game time starts here, at the same point of a physics step at every rate.
+	func scene_added(node: Node) -> void:
+		if node == get_tree().current_scene:
+			Engine.physics_ticks_per_second = ticks
+			get_tree().node_added.disconnect(scene_added)
 
 	func send_input() -> void:
 		while next < cfg.input.size() and n >= roundi(cfg.input[next].t * fps):
 			var e = cfg.input[next]
 			next += 1
 			if e.kind == "mouse":
-				var frames := maxi(1, roundi(e.seconds * fps))
-				mice.append({"left": frames + 1, "frames": frames, "step": Vector2(e.x, e.y) / frames})
+				mice.append({"start": n, "seconds": e.seconds, "way": Vector2(e.x, e.y), "done": 0.0})
 				continue
 			if not InputMap.has_action(e.action):
 				fail("the project has no input action '%s'" % e.action)
@@ -68,15 +73,27 @@ class Probe extends Node:
 			press.strength = 1.0 if press.pressed else 0.0
 			Input.parse_input_event(press)
 		for m in mice:
-			if m.left > 0:
-				# Half a step first and last. Every frame then sees the mouse where it is
-				# in the middle of that frame, and slow rates don't turn earlier.
-				var step: Vector2 = m.step * (0.5 if m.left == 1 or m.left > m.frames else 1.0)
-				m.left -= 1
+			if m.done < 1.0:
+				var part := clampf((mouse_time(n + 1) - float(m.start) / fps) / m.seconds, 0.0, 1.0)
 				var move := InputEventMouseMotion.new()
-				move.relative = step
-				move.screen_relative = step
+				move.relative = m.way * (part - m.done)
+				move.screen_relative = move.relative
+				m.done = part
 				Input.parse_input_event(move)
+
+	# Where the mouse is during a frame, as game time. A real hand moves on during
+	# the frame, so the middle is right: of the frame, or of the physics step when
+	# the player moves there. Otherwise each rate would walk a different curve.
+	func mouse_time(frame: int) -> float:
+		var end := float(frame) / fps
+		if not physics_moves:
+			return end - 0.5 / fps
+		var steps := float(Engine.physics_ticks_per_second)
+		var last := floorf(end * steps + 1e-4)
+		var before := floorf((end - 1.0 / fps) * steps + 1e-4)
+		if last > before:
+			end = (last + before + 1.0) / 2.0 / steps
+		return end - 0.5 / steps
 
 	func text_of(name: String, v) -> String:
 		match typeof(v):
@@ -155,7 +172,15 @@ class Probe extends Node:
 
 	func _process(delta: float) -> void:
 		if not started:  # the count begins with the scene
-			return
+			var scene := get_tree().current_scene
+			if scene == null:
+				return
+			started = true
+			get_tree().root.move_child(self, -1)
+			var bodies: Array = scene.find_children("*", "CharacterBody3D", true, false)
+			bodies += scene.find_children("*", "CharacterBody2D", true, false)
+			if bodies.any(func(b): return b.is_processing()):
+				physics_moves = bodies.any(func(b): return b.is_physics_processing())
 		n += 1
 		if scale > 0.0:
 			t += delta / scale
@@ -199,16 +224,14 @@ func _initialize() -> void:
 	for pair in [[NavigationServer2D, root.world_2d], [NavigationServer3D, root.world_3d]]:
 		if pair[0].has_method("map_set_use_async_iterations"):
 			pair[0].call("map_set_use_async_iterations", pair[1].navigation_map, false)
-	# Spend one frame with a slightly shorter physics step. The remainder keeps
+	# Spend the first frames with a slightly shorter physics step. The remainder keeps
 	# physics ticks off the frame boundary, where rounding would move a tick to
 	# the next frame at some rates (144) but not at others.
 	Engine.physics_jitter_fix = 0.0
-	var ticks := Engine.physics_ticks_per_second
+	probe.ticks = Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = probe.fps + 1
 	var tween := create_tween()
-	tween.tween_callback(func():
-		Engine.physics_ticks_per_second = ticks
-		probe.start())
+	tween.tween_callback(probe.start)
 )gd";
 
 }  // namespace rsfr
