@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       all_systems:
-        description: Also build on Windows and macOS
+        description: Also Windows and macOS, with Godot and the action itself
         type: boolean
         default: false
 permissions:
@@ -22,9 +22,30 @@ jobs:
       matrix:
         os: ${{ inputs.all_systems && fromJSON('["ubuntu-24.04","windows-2022","macos-14"]') || fromJSON('["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
-      - run: ctest --test-dir build -C Release --output-on-failure
+      - if: ${{ !inputs.all_systems }}
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      # The full run: the action builds the tool again, gets Godot and plays the
+      # example, then the Godot test uses the same Godot.
+      - if: inputs.all_systems
+        shell: bash
+        run: |
+          turret=build/turret
+          if [ -f build/Release/turret.exe ]; then turret=build/Release/turret.exe; fi
+          printf '[run]\ncommand = %s {fps}\n' "$turret" > turret-ci.rsfr
+      - if: inputs.all_systems
+        uses: ./
+        with:
+          scenarios: turret-ci.rsfr
+          godot-version: "4.8"
+      - if: inputs.all_systems
+        shell: bash
+        run: |
+          godot=$(command -v godot)
+          if [ "$RUNNER_OS" = Windows ]; then godot=$(cygpath -m "${godot%.exe}.exe"); fi
+          GODOT="$godot" ctest --test-dir build -C Release --output-on-failure
