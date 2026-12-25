@@ -1,6 +1,6 @@
 # Status
 
-Last updated 25 December 2026. Version 0.2.0 is released, in the private repository.
+Last updated 25 December 2026. Version 0.2.1 is released, in the private repository.
 Nothing on `main` is newer than the release.
 
 ## Done
@@ -25,11 +25,11 @@ Nothing on `main` is newer than the release.
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.0: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 24 on commit b4fa08c.
-- The published 0.2.0 files, after downloading them again: the Linux program with the
-  C++ example, the Godot test and the Unreal game below. The other two have the same
-  checksums as the files from the CI run and were not started again.
+  0.2.1: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 28 on commit e92eb47.
+- The published 0.2.1 files, after downloading them again: the Linux program with the
+  Godot test and three Godot games. The other two are the same files as in the CI run
+  and were not started again. The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
 ### Unreal
@@ -61,32 +61,58 @@ What came out:
 
 ### False alarms
 
-Measured on 25 December 2026 with Godot 4.8, hand-picked values and the default
-allowance. The rules were adjusted on the first group. The values for the second
-group were chosen before its first run. One of its scenarios was made longer after
-that, because the game starts with an intro.
+Measured with Godot 4.8, hand-picked values and the default allowance. The first two
+groups were measured with 0.1.0 and the fixes after it, on 25 December 2026, and not
+again since. The third has only projects that were not used before. Its values were
+chosen before the first run, which was made with 0.2.0. In that run nothing moved in two
+of its scenarios, so one was dropped and one got another value.
 
-| Result | First group | Second group |
-|---|---|---|
-| Scenarios | 42 | 17 |
-| Projects | 38 | 15 |
-| No finding | 34 | 10 |
-| Different, and the code depends on the frame rate | 8 | 5 |
-| False alarm | 0 | 1 |
-| `NOT CHECKED` | 0 | 1 |
+| Result | First | Second | Third, 0.2.0 | Third, 0.2.1 |
+|---|---|---|---|---|
+| Scenarios | 42 | 17 | 47 | 47 |
+| Projects | 38 | 15 | 46 | 46 |
+| No finding | 34 | 10 | 30 | 30 |
+| Different, and the code depends on the frame rate | 8 | 5 | 8 | 8 |
+| False alarm | 0 | 1 | 2 | 2 |
+| `NOT CHECKED` | 0 | 1 | 7 | 7 |
 
-The false alarm is a level that restarts while a key is held. The restart waits for
-the next frame, and at 30 FPS the player walks one physics step (1/60 s) further.
-The game that could not be checked calls `randomize()`.
+A finding counts as right when all rates agree after the code in question is tied to
+physics steps in a copy. In the third group that was tried for seven of the eight. One
+value out of 34 was left, a vertical speed in a game with 240 physics steps a second. It
+has spikes that fall between the frames of the slower rates. In the eighth game, a timer ends slow motion, and the step in which it starts is subtracted without
+the time scale. The slow motion then lasts 0.07 s at 30 FPS and 0.36 s at 240.
+
+The false alarms:
+
+- Second group and third group, one each: a level restarts while a key is held. The
+  restart waits for the next frame, and the player walks one physics step (1/60 s)
+  further.
+- Third group, 0.2.0: an enemy with a random speed. Two timers fell into one frame at
+  some rates, so the enemies got their numbers in another order. Fixed in 0.2.1, the
+  value is now `NOT CHECKED`.
+- Third group, 0.2.1: slow motion on a hit starts one physics step later at 30 FPS, and
+  that step lasts 0.1 s. 0.2.0 could not read this scenario at all. Without the slow
+  motion all rates agree.
+
+`NOT CHECKED` in the third group with 0.2.1: three games have a random number
+generator with a new seed in every run, two values
+depend on random numbers, one game reads the measured frame rate, and one physics scene
+gives another result every time, for a reason that was not found. With 0.2.0 two of the
+seven were games with slow motion, which was a mistake in the probe.
+
+A game that calls `randomize()` can get another answer for single values when the tool is
+started again. In one scenario two speeds went from `DIFFERENT` to `NOT CHECKED`, while
+the positions stayed `DIFFERENT`.
 
 One result of the first group was unclear before: a fight that went another way at
 30 FPS. An attack there ends with an animation that follows the drawn frames, and one
 physics step decides whether the enemy touches the player. With the animation tied to
 physics steps in a copy, all rates agree, so the finding is right.
 
-21 mistakes put on purpose into copies of these projects were all found: the wrong
+21 mistakes put on purpose into copies of the first groups were all found: the wrong
 delta time in physics code, no delta time, movement in the wrong callback, and
-damping by a fixed factor.
+damping by a fixed factor. So were 18 in the third group, with 0.2.1: the wrong delta
+time in physics code, and a fixed step in every frame.
 
 ## Decisions
 
@@ -97,6 +123,15 @@ damping by a fixed factor.
 - Every rate runs twice. If the two runs disagree, the value is `NOT CHECKED`.
 - In Godot the second run waits 2 ms per frame. Values that read the real clock then
   differ between the two runs and don't pass for frame rate bugs.
+- After a difference in a Godot scenario the reference rate runs with three other seeds.
+  They explain a difference when they change the value no later and at least half as much.
+  The seeds are not used on every run, because that would cost three runs for nothing.
+- Giving out a new seed at every physics step was considered and dropped. Timers fall
+  into different steps at different rates, so that would mix up more numbers, not fewer.
+- Godot takes `Engine.time_scale` for delta when a frame begins, before any script runs.
+  The probe looks at the scale at several points and takes the one that fits a frame.
+- A constant offset after a restart stays a finding. Allowing it would also hide a dash
+  or a jump that is multiplied by delta time.
 - `frame=` is required. Without it nothing shows that the game ran at the rate it was
   asked for.
 - Output that stops in the middle of an `rsfr` line makes the run unusable, because a
@@ -136,10 +171,10 @@ damping by a fixed factor.
 
 ## Next
 
-1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
+1. A hint for a value that keeps a constant offset after one late event, such as a
+   restart or the end of an animation. It would stay `DIFFERENT`, but say why.
+2. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Godot projects with new scenarios, to look for false alarms again now that scenes
-   load differently and the mouse is steadied.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
