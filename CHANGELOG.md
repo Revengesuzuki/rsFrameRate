@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Godot scenes are loaded the way the game itself changes scenes. In 0.1.0 a script
+  that uses `current_scene` in `_ready` did not find it, and in one game the player
+  never moved.
+- Turning with the mouse while walking no longer looks like a frame rate bug.
+
 ## 0.1.0 - 25 December 2026
 
 First release.

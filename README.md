@@ -178,11 +178,11 @@ moved. `--json FILE` writes the same results for scripts.
 - Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
 - C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
   small patch that gives them a fixed step.
-- 42 scenarios in 38 open source Godot projects, with hand-picked values and the
-  default allowance. 33 had no finding. In 7 of the other 9 the code really depends
-  on the frame rate. One was a false alarm, caused by turning with the mouse while
-  walking. In the last one a fight went another way at 30 FPS, and the reason was
-  not traced.
+- 59 scenarios in 53 open source Godot projects, with hand-picked values and the
+  default allowance. 44 had no finding. In 13 the code really depends on the frame
+  rate. One was a false alarm: the level restarts while a key is held, and at 30 FPS
+  the player walks one physics step further. One could not be checked, because the
+  game picks new random numbers in every run.
 - 21 frame rate mistakes put into copies of those projects on purpose. All were found.
 
 The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
@@ -197,8 +197,8 @@ Known limits:
   itself.
 - Godot runs headless, where the mouse can't be captured. Code that checks for
   `MOUSE_MODE_CAPTURED` will ignore the mouse input.
-- Mouse travel arrives once per frame, so walking while turning gives a slightly
-  different path at each rate. Allow more for that position.
+- A level restart waits for the next frame. If a key is held meanwhile, the player can
+  end up one physics step further at a slow rate.
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
 - The random seed is set before the scene loads. Autoloads that draw random
