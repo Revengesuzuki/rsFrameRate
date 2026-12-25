@@ -31,7 +31,7 @@ enum class Growth {
     AgainstRate,  // inversely proportional
     Shrinks,      // the difference is proportional to the frame time
     // The distance to the reference changes in one place and then stays:
-    Late,            // by no more than a small shift in time explains
+    Late,            // by no more than one frame earlier or later explains
     Once,            // by more than that
     OnceTimesDelta,  // the same, in proportion to the frame time
 };
@@ -42,10 +42,12 @@ struct Finding {
     std::string name;
     Verdict verdict = NotChecked;
     std::string reason;  // for NotChecked
+    double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
     // For Different: the earliest departure over all rates.
     int rate = 0;
     Departure at;
+    bool onlyAtStart = false;     // it stands still after the first two frames
     std::vector<double> atFirst;  // one per rate, at the moment of the departure
     std::vector<double> atEnd;
 
@@ -56,6 +58,7 @@ struct Finding {
     // For Late and Once at `rate`: `from` is the moment, `offset` the distance after it.
     double offset = 0;
     double delay = 0;  // for Late: the time in which the value moves that far
+    std::string earlier;  // for both: the first value that was different before it
 };
 
 struct Report {

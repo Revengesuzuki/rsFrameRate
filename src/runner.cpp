@@ -137,7 +137,8 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const std::string program = programPath(c.godot, c.dir);
     const std::vector<std::string> command = {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
-        "--script", (temp / "probe.gd").string(), "--", settings.string(), output.string()};
+        "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
+        (temp / "probe.gd").string()};
 
     Tail tail;
     const auto r = runProcess(command, project, env, c.timeout,
@@ -198,6 +199,7 @@ void play(const Config& config, std::vector<Recording>& runs) {
         if (!fs::exists(project / ".godot"))
             throw std::runtime_error("the project was never imported; run: " + config.godot +
                                      " --headless --path " + project.lexically_normal().string() + " --import");
+        std::ofstream(temp.path / "start.gd", std::ios::binary) << kGodotStart;
         std::ofstream(temp.path / "probe.gd", std::ios::binary) << kGodotProbe;
     }
 

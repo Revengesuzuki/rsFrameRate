@@ -3,9 +3,26 @@
 
 namespace rsfr {
 
-// Written to a temporary folder and passed to Godot with --script, so nothing
-// is added to the project. Godot only takes scripts here, not C++.
-inline constexpr const char* kGodotProbe = R"gd(extends SceneTree
+// Both scripts are written to a temporary folder and passed to Godot with --script, so
+// nothing is added to the project. Godot only takes scripts here, not C++.
+
+// A project can turn every GDScript warning into an error, and that counts for the probe
+// too. So this one has no warnings, and it loads the probe while warnings are off.
+inline constexpr const char* kGodotStart = R"gd(extends SceneTree
+
+func _initialize() -> void:
+	var key: String = "debug/gdscript/warnings/enable"
+	var before: Variant = ProjectSettings.get_setting(key, true)
+	ProjectSettings.set_setting(key, false)
+	# Without it newer versions see the change only in the next frame.
+	var _sent: Error = ProjectSettings.emit_signal("settings_changed")
+	var script: GDScript = load(OS.get_cmdline_user_args()[2])
+	ProjectSettings.set_setting(key, before)
+	var probe: Object = script.call("new")
+	var _nothing: Variant = probe.call("begin", self)
+)gd";
+
+inline constexpr const char* kGodotProbe = R"gd(extends RefCounted
 
 class Probe extends Node:
 	var cfg: Dictionary
@@ -218,8 +235,9 @@ class Probe extends Node:
 		if cfg.delay > 0:
 			OS.delay_usec(int(cfg.delay))
 
-func _initialize() -> void:
+func begin(tree: SceneTree) -> void:
 	var args := OS.get_cmdline_user_args()
+	var root := tree.root
 	var probe := Probe.new()
 	probe.name = "RsFrameRateProbe"
 	probe.cfg = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
@@ -241,7 +259,7 @@ func _initialize() -> void:
 	Engine.physics_jitter_fix = 0.0
 	probe.ticks = Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = probe.fps + 1
-	var tween := create_tween()
+	var tween := tree.create_tween()
 	tween.tween_callback(probe.start)
 )gd";
 

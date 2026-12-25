@@ -214,7 +214,7 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
             const bool fits = end.v * speed(end.t) * offset > 0 && std::abs(end.v) <= slack;
             if (const auto m = fits ? placeOfChange(lead, kNear, end.v) : std::nullopt) {
                 moment = m;
-                delay = std::abs(end.v);
+                delay = std::abs(offset / speed(end.t));  // the offset has no jitter any more
             }
         }
         if (!moment) return;
@@ -223,7 +223,7 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
             f.offset = offset;
             f.delay = delay;
         }
-        if (growth != Growth::Once) growth = jumps ? Growth::Once : Growth::Late;
+        if (growth != Growth::Once) growth = jumps || delay > 1.25 * frame ? Growth::Once : Growth::Late;
     }
     f.growth = growth;
 }
@@ -390,6 +390,11 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
             series[k].push_back(allow.period > 0 ? unwrap(std::move(s), allow.period) : std::move(s));
         }
 
+    // A node that is freed or moved away takes the rest of the comparison with it.
+    double last = 0;
+    for (const auto& s : series[0]) last = std::max(last, s.back().t);
+    if (last < until - 3.0 / config.rates.front()) f.lastSeen = last;
+
     // Two runs at one rate must agree before two rates can be compared.
     for (std::size_t i = 0; i < config.rates.size(); ++i) {
         const int rate = config.rates[i];
@@ -429,6 +434,15 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         unknown.reason = "it depends on random numbers; another seed changes it as much as another frame rate";
         return unknown;
     }
+    // How many physics steps fit in before a game stops itself in its first frame says
+    // nothing about the game.
+    const auto settled = [&](const Series& s) {
+        const auto from = std::find_if(s.begin(), s.end(), [&](const Sample& x) {
+            return x.t > 2.0 / config.rates.front() + kSameMoment;
+        });
+        return from != s.end() && std::all_of(from, s.end(), [&](const Sample& x) { return x.v == from->v; });
+    };
+    f.onlyAtStart = std::all_of(series[0].begin(), series[0].end(), settled);
     f.verdict = Finding::Different;
     for (const auto& s : series[0]) {
         f.atFirst.push_back(valueAt(s, f.at.t));
@@ -525,6 +539,13 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
                 break;
             }
     }
+    for (auto& f : report.findings)
+        if (f.onlyAtStart && f.verdict == Finding::Different) {
+            Finding unknown;
+            unknown.name = f.name;
+            unknown.reason = "it only changes in the first two frames, while the game starts";
+            f = std::move(unknown);
+        }
     if (auto f = checkLength(config, runs)) report.findings.push_back(std::move(*f));
 
     // A setting for a value nobody reports is most likely a typo.
@@ -552,6 +573,13 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
                          };
                          return key(a) < key(b);
                      });
+
+    // A hit or a collision can follow from another value that was wrong before it. The
+    // findings are in the order of time, so the first one is the best place to look.
+    for (auto& f : report.findings)
+        if (const Finding& first = report.findings.front();
+            (f.growth == Growth::Once || f.growth == Growth::Late) && first.at.t < f.from - 2.0 / config.rates.front())
+            f.earlier = first.name;
     return report;
 }
 

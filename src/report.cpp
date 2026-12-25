@@ -33,6 +33,10 @@ std::string times(double v, int digits = 2) {
     return buf;
 }
 
+std::string lastSeen(const Finding& f) {
+    return f.lastSeen > 0 ? " (last seen at " + word(f.lastSeen) + " s)" : "";
+}
+
 void addDifferent(std::string& out, const Report& r, const Finding& f) {
     out += "DIFFERENT    " + f.name + "\n";
     std::vector<std::string> rates;
@@ -63,6 +67,8 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
             out += "    That is what a one-time change multiplied by delta time looks like.\n";
         else
             out += "    So one thing went another way there, for example a hit or a collision.\n";
+        if (!f.earlier.empty())
+            out += "    " + f.earlier + " was different before that, and this may only follow from it.\n";
     } else if (f.growth != Growth::Unclear) {
         const bool with = f.growth == Growth::WithRate;
         const double ratio = f.changes.back() / f.changes.front();
@@ -71,7 +77,8 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
                std::to_string(with ? r.rates.back() : r.rates.front()) + " FPS as at " +
                std::to_string(with ? r.rates.front() : r.rates.back()) + ".\n";
         out += with ? "    That is what a fixed step per frame looks like, without delta time.\n"
-                    : "    That is what a one-time change multiplied by delta time looks like.\n";
+                    : "    That is what delta time where it doesn't belong looks like: applied twice, on\n"
+                      "    mouse travel, or the delta time of a frame in a physics step.\n";
     }
 }
 
@@ -100,8 +107,8 @@ std::string asText(const Report& r) {
         switch (f.verdict) {
             case Finding::Different: addDifferent(out, r, f); break;
             case Finding::NotChecked: out += "NOT CHECKED  " + f.name + ": " + f.reason + "\n"; break;
-            case Finding::Same: out += "SAME         " + f.name + "\n"; break;
-            case Finding::Still: out += "NEVER MOVED  " + f.name + "\n"; break;
+            case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + "\n"; break;
+            case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + "\n"; break;
         }
     }
     if (!r.findings.empty()) {
@@ -131,6 +138,7 @@ std::string asJson(const Report& r, const std::string& scenario) {
         out += std::string(i ? "," : "") + "\n{\"name\":" + jsonString(f.name) + ",\"verdict\":\"" +
                verdictName(f.verdict) + "\"";
         if (!f.reason.empty()) out += ",\"reason\":" + jsonString(f.reason);
+        if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {
             out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +
                    ",\"allowed\":" + exact(f.at.allowed) + ",\"stoppedReporting\":" +
@@ -142,7 +150,8 @@ std::string asJson(const Report& r, const std::string& scenario) {
                        (f.growth == Growth::Late   ? "\"one late event\""
                         : f.growth == Growth::Once ? "\"one-time change\""
                                                    : "\"one-time change with delta\"") +
-                       ",\"from\":" + exact(f.from) + ",\"offset\":" + exact(f.offset);
+                       ",\"from\":" + exact(f.from) + ",\"offset\":" + exact(f.offset) +
+                       (f.earlier.empty() ? "" : ",\"earlier\":" + jsonString(f.earlier));
             else if (f.growth != Growth::Unclear)
                 out += std::string(",\"growth\":") +
                        (f.growth == Growth::WithRate ? "\"with rate\"" : "\"against rate\"") +
