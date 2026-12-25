@@ -47,6 +47,7 @@ struct Config {
     long long seed = 1;
     std::vector<std::pair<std::string, std::string>> watch;  // name, node path:property
     std::vector<InputEvent> input;
+    bool scan = false;  // record everything instead of [watch]
 
     std::map<std::string, Allowance> allow;  // "*" replaces the default
 
@@ -56,6 +57,9 @@ struct Config {
 struct ConfigError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+
+// "0.5", "2%", "1 frame", "radians", "degrees", in any order.
+Allowance parseAllowance(std::string_view text, int line = 0);
 
 Config parseConfig(std::string_view text, const std::filesystem::path& dir);
 Config loadConfig(const std::filesystem::path& file);

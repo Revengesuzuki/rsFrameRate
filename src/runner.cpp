@@ -96,7 +96,7 @@ void runCommand(const Config& c, Recording& run) {
 std::string probeSettings(const Config& c, const Recording& run) {
     std::string s = "{\"fps\":" + std::to_string(run.rate) + ",\"seconds\":" + exact(c.seconds) +
                     ",\"seed\":" + std::to_string(c.seed) + ",\"scene\":" + jsonString(c.scene) +
-                    ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"watch\":[";
+                    ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
              ",\"path\":" + jsonString(c.watch[i].second) + "}";
@@ -144,14 +144,30 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
 
     bool done = false;
     std::string error;
+    std::map<std::string, std::string> paths;  // the short names a scan uses
     std::ifstream in(output, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         if (line == "done") done = true;
         else if (line.starts_with("error ")) error = line.substr(6);
+        else if (line.starts_with("value ")) {
+            const auto a = line.find('\t'), b = line.find('\t', a + 1);
+            const std::string path = line.substr(b + 1);
+            paths[line.substr(6, a - 6)] = path;
+            run.scanned[path] = line.substr(a + 1, b - a - 1);
+        }
         else if (std::string bad; !readLine(line, run, bad)) {
             error = bad;
             break;
         }
+    }
+    if (c.scan) {
+        std::map<std::string, Series> named;
+        for (auto& [name, series] : run.values) {
+            const auto dot = name.find('.');
+            named[paths[name.substr(0, dot)] + (dot == std::string::npos ? "" : name.substr(dot))] =
+                std::move(series);
+        }
+        run.values = std::move(named);
     }
     if (error.empty()) error = outcome(r, program, c.timeout);
     else {

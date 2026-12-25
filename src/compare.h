@@ -20,13 +20,16 @@ struct Departure {
 };
 
 // Checks every sample of `run` against `ref`. Both must not be empty.
+// `magnitude` is the size of the numbers the value was calculated with.
 std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
-                                        int refRate, const Allowance& allow);
+                                        int refRate, const Allowance& allow,
+                                        double magnitude = 0);
 
 enum class Growth {
     Unclear,
     WithRate,     // change per second is proportional to the frame rate
     AgainstRate,  // inversely proportional
+    Shrinks,      // the difference is proportional to the frame time
 };
 
 struct Finding {

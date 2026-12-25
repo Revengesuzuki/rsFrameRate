@@ -7,19 +7,36 @@
 #include "config.h"
 #include "report.h"
 #include "runner.h"
+#include "scan.h"
 
 namespace {
 
 constexpr const char* kUsage =
     "usage: rsframerate [--json FILE] SCENARIO...\n"
+    "       rsframerate scan SCENARIO\n"
     "       rsframerate --version\n"
     "\n"
     "Runs each scenario at several frame rates and compares the values it reports.\n"
-    "Exit code: 0 all the same, 1 something differs, 2 something was not checked.\n";
+    "Exit code: 0 all the same, 1 something differs, 2 something was not checked.\n"
+    "\n"
+    "scan plays a Godot scenario and prints [watch] lines for the values that moved.\n"
+    "Its exit code is 0 whatever it finds, or 2 when the scenario could not run.\n";
+
+int runScan(const std::string& file) {
+    try {
+        std::fputs(rsfr::scan(rsfr::loadConfig(file)).c_str(), stdout);
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s: %s\n", file.c_str(), e.what());
+        return 2;
+    }
+}
 
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "scan") return runScan(argv[2]);
+
     std::vector<std::string> files;
     std::string jsonFile;
     for (int i = 1; i < argc; ++i) {

@@ -20,6 +20,7 @@ struct Recording {
     int repeat = 0;
     std::map<std::string, Series> values;
     Series frames;      // the frame counter, used to prove the rate
+    std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::string error;  // set when the run can't be used
 
     double lastTime() const { return frames.empty() ? 0 : frames.back().t; }

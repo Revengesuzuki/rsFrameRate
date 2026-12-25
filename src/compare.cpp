@@ -42,6 +42,36 @@ Span spanBetween(const Series& s, double from, double to) {
     return r;
 }
 
+// The slower of two runs can miss the last moment before a jump, a stop or a
+// turn, or the first one after it: the event falls between its frames. So the
+// value may go on for `extra` seconds there, at the speed it had.
+void addMissedPeaks(const Series& s, double from, double to, double extra, Span& r) {
+    const std::size_t n = s.size();
+    // Change per second up to sample i.
+    auto speed = [&](std::size_t i) { return (s[i].v - s[i - 1].v) / (s[i].t - s[i - 1].t); };
+    // Two steps have to agree, otherwise the jump itself would count as speed.
+    auto steady = [](double a, double b) {
+        return a * b <= 0 ? 0.0 : std::abs(a) < std::abs(b) ? a : b;
+    };
+    auto breaks = [](double v, double next) { return std::abs(next - v) > std::abs(v) / 2; };
+    auto add = [&](double v) {
+        r.low = std::min(r.low, v);
+        r.high = std::max(r.high, v);
+    };
+    auto it = std::lower_bound(s.begin(), s.end(), from,
+                               [](const Sample& x, double t) { return x.t < t; });
+    for (auto i = static_cast<std::size_t>(it - s.begin()); i < n && s[i].t <= to; ++i) {
+        if (i >= 2) {
+            const double v = steady(speed(i), speed(i - 1));
+            if (i + 1 == n || breaks(v, speed(i + 1))) add(s[i].v + v * extra);
+        }
+        if (i + 2 < n) {
+            const double v = steady(speed(i + 1), speed(i + 2));
+            if (i == 0 || breaks(v, speed(i))) add(s[i].v - v * extra);
+        }
+    }
+}
+
 constexpr double kSameMoment = 1e-6;
 constexpr const char* kRunLength = "(length of the run)";
 
@@ -66,6 +96,27 @@ std::optional<double> powerOf(const std::vector<int>& rates, const std::vector<d
     for (std::size_t i = 0; i < x.size(); ++i)
         if (std::abs(y[i] - my - slope * (x[i] - mx)) > 0.1) return std::nullopt;
     return slope;
+}
+
+// Do the values lie on a line over the frame time, so that they meet somewhere
+// as the rate goes up? A step that is right but coarse behaves like that.
+bool shrinksWithFrameTime(const std::vector<int>& rates, const std::vector<double>& v) {
+    const double n = static_cast<double>(rates.size());
+    double mx = 0, my = 0, xy = 0, xx = 0;
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        mx += 1.0 / rates[i] / n;
+        my += v[i] / n;
+    }
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        xy += (1.0 / rates[i] - mx) * (v[i] - my);
+        xx += (1.0 / rates[i] - mx) * (1.0 / rates[i] - mx);
+    }
+    const auto [low, high] = std::minmax_element(v.begin(), v.end());
+    const double spread = *high - *low;
+    if (spread <= 0) return false;
+    for (std::size_t i = 0; i < v.size(); ++i)
+        if (std::abs(v[i] - my - xy / xx * (1.0 / rates[i] - mx)) > 0.1 * spread) return false;
+    return true;
 }
 
 // Looks for a stretch where the change per second follows the frame rate. Three
@@ -97,6 +148,18 @@ void measureGrowth(Finding& f, const std::vector<int>& rates, const std::vector<
             return;
         }
     }
+
+    // Smoothing by a fixed factor fits for a moment too, so most of the run has to.
+    int apart = 0, fits = 0;
+    for (double t = f.at.t; t <= end + kSameMoment; t += step) {
+        std::vector<double> v;
+        for (const auto& s : runs) v.push_back(valueAt(s, t));
+        const auto [low, high] = std::minmax_element(v.begin(), v.end());
+        if (*high - *low <= f.at.allowed) continue;
+        ++apart;
+        fits += shrinksWithFrameTime(rates, v);
+    }
+    if (apart >= 3 && fits >= 0.8 * apart) f.growth = Growth::Shrinks;
 }
 
 const Recording* find(const std::vector<Recording>& runs, int rate, int repeat) {
@@ -128,11 +191,31 @@ std::optional<Finding> checkLength(const Config& config, const std::vector<Recor
     return std::nullopt;
 }
 
+// "player" for "player.x", empty for a value that is not part of a vector.
+std::string vectorOf(const std::string& name) {
+    for (const char* part : {".x", ".y", ".z"})
+        if (name.ends_with(part)) return name.substr(0, name.size() - 2);
+    return {};
+}
+
+// The largest number in a vector. Its rounding errors reach every component.
+double magnitudeOf(const std::string& name, const Recording& run) {
+    double largest = 0;
+    const std::string vector = vectorOf(name);
+    if (vector.empty()) return 0;
+    for (const char* part : {".x", ".y", ".z"})
+        if (const auto it = run.values.find(vector + part); it != run.values.end())
+            for (const Sample& s : it->second) largest = std::max(largest, std::abs(s.v));
+    return largest;
+}
+
 Finding check(const std::string& name, const Config& config, const std::vector<Recording>& runs,
               double until) {
     Finding f;
     f.name = name;
     const Allowance& allow = config.allowanceFor(name);
+
+    const double magnitude = magnitudeOf(name, *find(runs, config.reference, 0));
 
     // series[repeat][rate]
     std::vector<Series> series[2];
@@ -156,7 +239,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     // Two runs at one rate must agree before two rates can be compared.
     for (std::size_t i = 0; i < config.rates.size(); ++i) {
         const int rate = config.rates[i];
-        if (const auto d = firstDeparture(series[1][i], rate, series[0][i], rate, allow)) {
+        if (const auto d = firstDeparture(series[1][i], rate, series[0][i], rate, allow, magnitude)) {
             f.reason = "two runs at " + std::to_string(rate) + " FPS already disagree at t=" +
                        word(d->t) + (d->ended ? "" : " (" + word(d->nearest) + " and " + word(d->value) + ")");
             return f;
@@ -168,8 +251,8 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     for (std::size_t i = 0; i < config.rates.size(); ++i) {
         if (i == ref) continue;
         const int rate = config.rates[i];
-        const auto a = firstDeparture(series[0][i], rate, series[0][ref], config.reference, allow);
-        const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow);
+        const auto a = firstDeparture(series[0][i], rate, series[0][ref], config.reference, allow, magnitude);
+        const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow, magnitude);
         if (a.has_value() != b.has_value()) {
             f.reason = "only one of two runs at " + std::to_string(rate) + " FPS is different";
             return f;
@@ -198,16 +281,19 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
 }  // namespace
 
 std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
-                                        int refRate, const Allowance& allow) {
-    const double slack = allow.frames / std::min(runRate, refRate);
+                                        int refRate, const Allowance& allow, double magnitude) {
+    const double frame = 1.0 / std::min(runRate, refRate);
+    const double slack = allow.frames * frame;
     // Floating point noise is never a finding.
     const Span range = spanOf(ref);
-    const double noise = 1e-6 * std::max({1.0, std::abs(range.low), std::abs(range.high)});
+    const double noise =
+        1e-6 * std::max({1.0, magnitude, std::abs(range.low), std::abs(range.high)});
     const double allowed = std::max({allow.amount, allow.percent / 100 * range.size(), noise});
 
     for (const Sample& s : run) {
         if (s.t < ref.front().t - kSameMoment || s.t > ref.back().t + kSameMoment) continue;
-        const Span r = spanBetween(ref, s.t - slack, s.t + slack);
+        Span r = spanBetween(ref, s.t - slack, s.t + slack);
+        addMissedPeaks(ref, s.t - slack, s.t + slack, std::min(slack, frame), r);
         double v = s.v;
         if (allow.period > 0) {
             const double middle = (r.low + r.high) / 2;
@@ -218,7 +304,7 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
     }
 
     // One frame more than the slack: the last frame of a run may or may not be printed.
-    const double edge = slack + 1.0 / std::min(runRate, refRate) + kSameMoment;
+    const double edge = slack + frame + kSameMoment;
     if (std::abs(run.back().t - ref.back().t) > edge) {
         const double t = std::min(run.back().t, ref.back().t);
         return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
@@ -264,6 +350,19 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     double until = report.seconds;
     for (const auto& run : runs) until = std::min(until, run.lastTime());
     for (const auto& name : names) report.findings.push_back(check(name, config, runs, until));
+    // When x can't be trusted, a difference in y says nothing either.
+    for (auto& f : report.findings) {
+        const std::string vector = vectorOf(f.name);
+        if (f.verdict != Finding::Different || vector.empty()) continue;
+        for (const auto& other : report.findings)
+            if (other.verdict == Finding::NotChecked && vectorOf(other.name) == vector) {
+                Finding unknown;
+                unknown.name = f.name;
+                unknown.reason = "different, but " + other.name + " could not be checked";
+                f = std::move(unknown);
+                break;
+            }
+    }
     if (auto f = checkLength(config, runs)) report.findings.push_back(std::move(*f));
 
     // A setting for a value nobody reports is most likely a typo.

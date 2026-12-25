@@ -14,9 +14,11 @@ class Probe extends Node:
 	var n := 0
 	var t := 0.0
 	var scale := 1.0
+	var started := false
 	var next := 0
 	var mice := []
 	var checked := {}
+	var found := []
 
 	func fail(text: String) -> void:
 		out.store_line("error " + text)
@@ -25,6 +27,9 @@ class Probe extends Node:
 		get_tree().quit(3)
 
 	func start() -> void:
+		if Engine.get_version_info().hex < 0x040300:
+			fail("Godot 4.3 or newer is needed")
+			return
 		var path: String = cfg.scene
 		if path.is_empty():
 			path = ProjectSettings.get_setting("application/run/main_scene", "")
@@ -41,7 +46,7 @@ class Probe extends Node:
 		process_mode = Node.PROCESS_MODE_ALWAYS
 		get_tree().root.move_child(self, -1)
 		send_input()
-		set_process(true)
+		started = true
 
 	func send_input() -> void:
 		while next < cfg.input.size() and n >= roundi(cfg.input[next].t * fps):
@@ -49,22 +54,28 @@ class Probe extends Node:
 			next += 1
 			if e.kind == "mouse":
 				var frames := maxi(1, roundi(e.seconds * fps))
-				mice.append({"left": frames, "step": Vector2(e.x, e.y) / frames})
+				mice.append({"left": frames + 1, "frames": frames, "step": Vector2(e.x, e.y) / frames})
 				continue
 			if not InputMap.has_action(e.action):
 				fail("the project has no input action '%s'" % e.action)
 				return
 			var press := InputEventAction.new()
 			press.action = e.action
+			# Up to Godot 4.3 an action lets go when another one arrives from the
+			# same device.
+			press.device = InputMap.get_actions().find(StringName(e.action))
 			press.pressed = e.kind == "press"
 			press.strength = 1.0 if press.pressed else 0.0
 			Input.parse_input_event(press)
 		for m in mice:
 			if m.left > 0:
+				# Half a step first and last. Every frame then sees the mouse where it is
+				# in the middle of that frame, and slow rates don't turn earlier.
+				var step: Vector2 = m.step * (0.5 if m.left == 1 or m.left > m.frames else 1.0)
 				m.left -= 1
 				var move := InputEventMouseMotion.new()
-				move.relative = m.step
-				move.screen_relative = m.step
+				move.relative = step
+				move.screen_relative = step
 				Input.parse_input_event(move)
 
 	func text_of(name: String, v) -> String:
@@ -77,7 +88,53 @@ class Probe extends Node:
 				return text_of(name + ".x", v.x) + text_of(name + ".y", v.y) + text_of(name + ".z", v.z)
 		return ""
 
+	# Script variables, and where things with a script or a body are. Bones and
+	# nodes without a name of their own are left out.
+	func find_values(node: Node) -> void:
+		if node == self or str(node.name).begins_with("@"):
+			return
+		var script = node.get_script()
+		var names := []
+		if script != null or node is PhysicsBody2D or node is PhysicsBody3D:
+			if node is Node2D or node is Node3D:
+				names = ["position", "rotation"]
+			if node is CharacterBody2D or node is CharacterBody3D:
+				names.append("velocity")
+		if node is Range:
+			names.append("value")
+		if script != null:
+			for p in node.get_property_list():
+				if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not names.has(p.name):
+					names.append(p.name)
+		var scene := get_tree().current_scene
+		var path := str(node.get_path())
+		if scene != null and (node == scene or scene.is_ancestor_of(node)):
+			path = str(scene.get_path_to(node))
+		var group: String = script.resource_path if script != null else node.get_class()
+		for p in names:
+			if text_of("v", node.get(p)).is_empty():
+				continue
+			var id := "v%d" % found.size()
+			found.append([node, p, id])
+			out.store_line("value %s\t%s:%s\t%s:%s" % [id, group, p, path, p])
+		for child in node.get_children():
+			if not child is PhysicalBone3D:
+				find_values(child)
+
+	func sample_all() -> String:
+		if n == 1:
+			find_values(get_tree().root)
+		var line := ""
+		for f in found:
+			if is_instance_valid(f[0]) and f[0].is_inside_tree():
+				var v = f[0].get(f[1])
+				if not typeof(v) in [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3] or is_finite(v if v is float else v.length()):
+					line += text_of(f[2], v)
+		return line
+
 	func sample() -> String:
+		if cfg.scan:
+			return sample_all()
 		var line := ""
 		for w in cfg.watch:
 			var path := NodePath(w.path)
@@ -97,6 +154,8 @@ class Probe extends Node:
 		return line
 
 	func _process(delta: float) -> void:
+		if not started:  # the count begins with the scene
+			return
 		n += 1
 		if scale > 0.0:
 			t += delta / scale
@@ -130,8 +189,16 @@ func _initialize() -> void:
 	probe.cfg = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	probe.fps = int(probe.cfg.fps)
 	probe.out = FileAccess.open(args[1], FileAccess.WRITE)
-	probe.set_process(false)
 	root.add_child(probe)
+	# Navigation maps are updated on other threads, so paths would change from
+	# one run to the next. Older versions don't have these methods.
+	for option in ["map", "region"]:
+		var path: String = "navigation/world/%s_use_async_iterations" % option
+		if ProjectSettings.has_setting(path):
+			ProjectSettings.set_setting(path, false)
+	for pair in [[NavigationServer2D, root.world_2d], [NavigationServer3D, root.world_3d]]:
+		if pair[0].has_method("map_set_use_async_iterations"):
+			pair[0].call("map_set_use_async_iterations", pair[1].navigation_map, false)
 	# Spend one frame with a slightly shorter physics step. The remainder keeps
 	# physics ticks off the frame boundary, where rounding would move a tick to
 	# the next frame at some rates (144) but not at others.

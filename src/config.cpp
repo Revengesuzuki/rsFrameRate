@@ -43,34 +43,6 @@ int whole(std::string_view s, int line, int low, int high) {
     return static_cast<int>(v);
 }
 
-// "0.5", "2%", "1 frame", "radians", "degrees", in any order.
-Allowance parseAllowance(std::string_view text, int line) {
-    Allowance a;
-    bool size = false;
-    const auto words = splitWords(text);
-    if (words.empty()) fail(line, "empty allowance");
-    for (std::size_t i = 0; i < words.size(); ++i) {
-        const std::string& w = words[i];
-        if (w == "radians") a.period = 2 * std::acos(-1.0);
-        else if (w == "degrees") a.period = 360;
-        else {
-            const bool percent = w.ends_with('%');
-            const double v = number(percent ? w.substr(0, w.size() - 1) : w, line);
-            if (v < 0) fail(line, "an allowance can't be negative");
-            if (i + 1 < words.size() && (words[i + 1] == "frame" || words[i + 1] == "frames")) {
-                if (percent) fail(line, "frames can't be a percentage");
-                a.frames = v;
-                ++i;
-                continue;
-            }
-            if (!size) a.amount = a.percent = 0;
-            size = true;
-            (percent ? a.percent : a.amount) = v;
-        }
-    }
-    return a;
-}
-
 InputEvent parseInput(double t, std::string_view text, int line) {
     InputEvent e;
     e.t = t;
@@ -103,6 +75,33 @@ void requireFrameBoundary(double t, const std::vector<int>& rates, int line) {
 }
 
 }  // namespace
+
+Allowance parseAllowance(std::string_view text, int line) {
+    Allowance a;
+    bool size = false;
+    const auto words = splitWords(text);
+    if (words.empty()) fail(line, "empty allowance");
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const std::string& w = words[i];
+        if (w == "radians") a.period = 2 * std::acos(-1.0);
+        else if (w == "degrees") a.period = 360;
+        else {
+            const bool percent = w.ends_with('%');
+            const double v = number(percent ? w.substr(0, w.size() - 1) : w, line);
+            if (v < 0) fail(line, "an allowance can't be negative");
+            if (i + 1 < words.size() && (words[i + 1] == "frame" || words[i + 1] == "frames")) {
+                if (percent) fail(line, "frames can't be a percentage");
+                a.frames = v;
+                ++i;
+                continue;
+            }
+            if (!size) a.amount = a.percent = 0;
+            size = true;
+            (percent ? a.percent : a.amount) = v;
+        }
+    }
+    return a;
+}
 
 const Allowance& Config::allowanceFor(const std::string& value) const {
     static const Allowance standard;

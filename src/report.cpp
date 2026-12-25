@@ -49,7 +49,11 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
                std::to_string(r.reference) + " FPS gets around that moment is " + word(f.at.nearest) +
                ", and " + word(f.at.allowed) + " is allowed.\n";
     }
-    if (f.growth != Growth::Unclear) {
+    if (f.growth == Growth::Shrinks) {
+        out += "    The difference shrinks with the length of a frame. That is what delta time in\n"
+               "    a simple step-by-step calculation looks like. If it is small enough for your\n"
+               "    game, allow it under [allow].\n";
+    } else if (f.growth != Growth::Unclear) {
         const bool with = f.growth == Growth::WithRate;
         const double ratio = f.changes.back() / f.changes.front();
         out += "    From " + word(f.from) + " to " + word(f.to) + " s it changes " +
@@ -122,7 +126,8 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    ",\"allowed\":" + exact(f.at.allowed) + ",\"stoppedReporting\":" +
                    (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
                    ",\"atEnd\":" + list(f.atEnd);
-            if (f.growth != Growth::Unclear)
+            if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
+            else if (f.growth != Growth::Unclear)
                 out += std::string(",\"growth\":") +
                        (f.growth == Growth::WithRate ? "\"with rate\"" : "\"against rate\"") +
                        ",\"from\":" + exact(f.from) + ",\"to\":" + exact(f.to) +
