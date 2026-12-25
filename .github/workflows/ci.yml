@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", LICENSE, NOTICE]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      all_systems:
+        description: Also build on Windows and macOS
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ inputs.all_systems && fromJSON('["ubuntu-24.04","windows-2022","macos-14"]') || fromJSON('["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
