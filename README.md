@@ -97,14 +97,15 @@ save games stay out of it. The project has to be imported once
 
 ### Don't know what to watch?
 
-Leave `[watch]` out and let the tool play the scenario once at every rate:
+Leave `[watch]` out and let the tool look for itself:
 
 ```
 rsframerate scan arena.rsfr
 ```
 
-It records script variables, positions and velocities, and prints `[watch]` lines
-for the ones that moved, with the ones that depend on the frame rate on top:
+It plays the scenario at every rate, records script variables, positions and
+velocities, and prints `[watch]` lines for the ones that moved. The ones that depend
+on the frame rate come first:
 
 ```ini
 [watch]
@@ -179,9 +180,9 @@ moved. `--json FILE` writes the same results for scripts.
   not traced.
 - 21 frame rate mistakes put into copies of those projects on purpose. All were found.
 
-The Windows build passes its tests for C++ games under Wine. It has not been run
-on a real Windows machine or on macOS yet. Unreal, Unity and Godot 3 are not
-supported.
+The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
+(ARM). The game projects above were only tried on Linux. Unreal, Unity and Godot 3
+are not supported.
 
 Known limits:
 
