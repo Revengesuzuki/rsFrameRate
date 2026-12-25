@@ -20,11 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ inputs.all_systems && fromJSON('["ubuntu-24.04","windows-2022","macos-14"]') || fromJSON('["ubuntu-24.04"]') }}
+        os: ${{ inputs.all_systems && fromJSON('["ubuntu-24.04","windows-2022","macos-15"]') || fromJSON('["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - if: ${{ !inputs.all_systems }}
