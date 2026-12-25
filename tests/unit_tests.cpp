@@ -145,6 +145,40 @@ void testVerdicts() {
     CHECK(late.exitCode() == 1);
 }
 
+void testMissedPeaks() {
+    const auto c = basic();
+    // Physics at 120 steps a second: slow rates never see the last value
+    // before the landing.
+    auto fall = play(c, [](double t, double, double) {
+        const double steps = std::floor(t * 120 + 1e-6);
+        return steps <= 121 ? steps : 0.0;
+    });
+    CHECK(compareRuns(c, fall).exitCode() == 0);
+
+    // The run ends while the value is moving, one step apart.
+    auto lift = play(c, [](double t, double dt, double) { return t + (dt < 0.005 ? 0.03 : 0); });
+    CHECK(compareRuns(c, lift).exitCode() == 0);
+
+    // A peak that is really higher is still found.
+    auto jump = play(c, [](double t, double dt, double) { return t < 1 ? t * (1 + dt * 6) : 0; });
+    CHECK(compareRuns(c, jump).exitCode() == 1);
+    CHECK(compareRuns(c, jump).findings.at(0).growth == Growth::Shrinks);
+
+    // Smoothing by a fixed factor does not count as a coarse calculation.
+    const auto lerp = compareRuns(c, play(c, [](double, double, double v) { return v + (1 - v) * 0.1; }));
+    CHECK(lerp.findings.at(0).growth == Growth::Unclear);
+
+    // Rounding errors of x = 50 reach a y that hardly moves.
+    auto far = play(c, [](double t, double, double) { return 50 + t; });
+    for (auto& r : far) {
+        auto& x = r.values["p.x"] = r.values["v"];
+        r.values.erase("v");
+        for (const auto& s : x)
+            r.values["p.y"].push_back({s.t, s.t * 1e-4 + (r.rate == 30 ? 1e-5 : 0)});
+    }
+    CHECK(compareRuns(c, far).exitCode() == 0);
+}
+
 void testUnreliableRuns() {
     const auto c = basic();
     int calls = 0;
@@ -164,6 +198,16 @@ void testUnreliableRuns() {
     crashed[7].error = "killed";
     CHECK(compareRuns(c, crashed).exitCode() == 2);
     CHECK(compareRuns(c, crashed).findings.empty());
+
+    // One component is unreliable, so the other one proves nothing.
+    auto half = play(c, fine);
+    for (auto& r : half)
+        for (const auto& s : r.values["v"]) {
+            r.values["p.x"].push_back({s.t, r.repeat == 1 ? 2 * s.v : s.v});
+            r.values["p.y"].push_back({s.t, s.v * r.rate});
+        }
+    const auto h = compareRuns(c, half);
+    CHECK(h.exitCode() == 2 && h.count(Finding::NotChecked) == 2 && h.count(Finding::Same) == 1);
 
     // The value disappears early at one rate only.
     auto gone = play(c, fine);
@@ -215,6 +259,7 @@ int main() {
     testRateProof();
     testConfig();
     testVerdicts();
+    testMissedPeaks();
     testUnreliableRuns();
     testAngles();
     testJson();

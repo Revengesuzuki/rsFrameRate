@@ -27,6 +27,8 @@ constexpr const char* kScene = R"([gd_scene load_steps=2 format=3]
 [node name="Main" type="Node2D"]
 [node name="Player" type="Node2D" parent="."]
 script = ExtResource("1")
+[node name="Second Player" type="Node2D" parent="."]
+script = ExtResource("1")
 )";
 
 constexpr const char* kPlayer = R"(extends Node2D
@@ -133,6 +135,25 @@ int main(int argc, char** argv) {
     CHECK(has("SAME         player.x"));
     CHECK(has("SAME         tween"));
     if (failures) std::puts(output.c_str());
+
+    // The lines a scan prints can go straight into the scenario.
+    std::string text = kScenario;
+    const auto watch = text.find("[watch]"), input = text.find("[input]");
+    const std::string head = text.substr(0, watch), keys = text.substr(input);
+    scenario(head + keys);
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0);
+    const std::string found = output;
+    CHECK(has("\nplayer_turned = Player:turned\n") && has("player = Player:position"));
+    CHECK(has("second_player_turned = Second Player:turned"));
+    CHECK(has("player_rotation = 1% radians"));
+    CHECK(has("left out") && found.find(":clock") == std::string::npos);
+    CHECK(found.find(":dice") == std::string::npos);  // never moves
+    CHECK(found.find("Player:turned\n") < found.find("same at every rate"));
+    CHECK(found.find("Player:turned_right") > found.find("same at every rate"));
+    if (failures) std::puts(found.c_str());
+    CHECK(scenario(head + found + keys) == 1);
+    CHECK(has("DIFFERENT    player_turned\n") && has("SAME         second_player_turned_right"));
+    CHECK(has(" 0 not checked"));
 
     const std::string start = "[run]\nengine = godot\nseconds = 1\n[watch]\n";
     CHECK(scenario(start + "a = Player:turnt\n") == 2 && has("'Player:turnt' is not a number"));
