@@ -121,7 +121,7 @@ because of what it finds, since many of those differences are harmless.
 ## On GitHub Actions
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v5
 - uses: Revengesuzuki/rsFrameRate@main
   with:
     scenarios: tests/*.rsfr

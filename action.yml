@@ -34,16 +34,25 @@ runs:
           Linux-ARM64) file="Godot_v$VERSION-stable_linux.arm64" ;;
           Linux-*) file="Godot_v$VERSION-stable_linux.x86_64" ;;
           Windows-*) file="Godot_v$VERSION-stable_win64.exe" ;;
-          macOS-*) file="Godot_v$VERSION-stable_macos.universal" ;;
+          macOS-ARM64) file="Godot_v$VERSION-stable_macos.arm64" ;;
+          macOS-*) file="Godot_v$VERSION-stable_macos.x86_64" ;;
         esac
-        curl -fsSL --retry 3 -o godot.zip "https://github.com/godotengine/godot/releases/download/$VERSION-stable/$file.zip"
-        unzip -q godot.zip
+        url="https://github.com/godotengine/godot/releases/download/$VERSION-stable"
+        if ! curl -fsSL --retry 3 -o godot.zip "$url/$file.zip"; then
+          # Older versions have one file for both kinds of Mac.
+          [ "$RUNNER_OS" = macOS ]
+          curl -fsSL --retry 3 -o godot.zip "$url/Godot_v$VERSION-stable_macos.universal.zip"
+        fi
+        cmake -E tar xf godot.zip  # unzip is missing on Windows
         rm godot.zip
         mkdir bin
         case "$RUNNER_OS" in
           Linux) mv "$file" bin/godot ;;
           Windows) mv "$file" bin/godot.exe ;;
-          macOS) ln -s "$dir/Godot.app/Contents/MacOS/Godot" bin/godot ;;
+          macOS)
+            printf '#!/bin/sh\nexec "%s/Godot.app/Contents/MacOS/Godot" "$@"\n' "$dir" > bin/godot
+            chmod +x bin/godot
+            ;;
         esac
         if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$dir/bin"; else echo "$dir/bin"; fi >> "$GITHUB_PATH"
         cd "$GITHUB_WORKSPACE"
