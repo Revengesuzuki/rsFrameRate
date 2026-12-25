@@ -1,0 +1,39 @@
+# Downloads the files of a published release and runs the program in them once.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to check, for example v0.2.3
+        required: true
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, file: windows-x64 }
+          - { os: macos-15, file: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - name: Download, unpack and play the example
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          FILE: rsframerate-*-${{ matrix.file }}.zip
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$FILE"
+          cmake -E tar xf $FILE
+          cd rsframerate-*/
+          test "$(bin/rsframerate --version | tr -d '\r')" = "rsframerate ${TAG#v}"
+          g++ -std=c++20 -O2 -o turret examples/turret.cpp
+          printf '[run]\ncommand = ./turret {fps}\n' > right.rsfr
+          printf '[run]\ncommand = ./turret {fps} --buggy\n' > buggy.rsfr
+          bin/rsframerate right.rsfr
+          code=0
+          bin/rsframerate buggy.rsfr || code=$?
+          test $code = 1
