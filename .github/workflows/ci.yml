@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       all_systems:
-        description: Also Windows and macOS, with Godot and the action itself
+        description: Windows and macOS too, with Godot, the action and the release files
         type: boolean
         default: false
 permissions:
@@ -25,27 +25,50 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DRSFR_STATIC=${{ inputs.all_systems && 'ON' || 'OFF' }}
       - run: cmake --build build --config Release --parallel
       - if: ${{ !inputs.all_systems }}
         run: ctest --test-dir build -C Release --output-on-failure
 
-      # The full run: the action builds the tool again, gets Godot and plays the
-      # example, then the Godot test uses the same Godot.
-      - if: inputs.all_systems
+      # The full run. The action builds the tool again, gets Godot and plays a C++
+      # example and a Godot project. The tests then use the same Godot.
+      - name: Write two scenarios
+        if: inputs.all_systems
         shell: bash
         run: |
-          turret=build/turret
-          if [ -f build/Release/turret.exe ]; then turret=build/Release/turret.exe; fi
-          printf '[run]\ncommand = %s {fps}\n' "$turret" > turret-ci.rsfr
-      - if: inputs.all_systems
+          bin=build
+          if [ -d build/Release ]; then bin=build/Release; fi
+          printf '[run]\ncommand = %s {fps}\n' "$(ls $bin/turret $bin/turret.exe 2>/dev/null | head -1)" > turret-ci.rsfr
+          "$bin/godot_test" --project godot-ci
+      - name: Use the action
+        if: inputs.all_systems
         uses: ./
         with:
-          scenarios: turret-ci.rsfr
+          scenarios: turret-ci.rsfr godot-ci/*.rsfr
           godot-version: "4.8"
-      - if: inputs.all_systems
+          godot-project: godot-ci
+      - name: Test with Godot
+        if: inputs.all_systems
         shell: bash
         run: |
           godot=$(command -v godot)
           if [ "$RUNNER_OS" = Windows ]; then godot=$(cygpath -m "${godot%.exe}.exe"); fi
           GODOT="$godot" ctest --test-dir build -C Release --output-on-failure
+
+      # The release files hold the program that was tested above.
+      - name: Pack, unpack and run
+        if: inputs.all_systems
+        shell: bash
+        run: |
+          cd build
+          "$(dirname "$(command -v cmake)")/cpack" -C Release
+          mkdir unpacked && cd unpacked
+          cmake -E tar xf ../rsframerate-*.zip
+          ./rsframerate-*/bin/rsframerate --version
+          ./rsframerate-*/bin/rsframerate ../../turret-ci.rsfr
+      - if: inputs.all_systems
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: build/rsframerate-*.zip
+          retention-days: 7
