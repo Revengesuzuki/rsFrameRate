@@ -1,0 +1,7 @@
+# rsframerate examples/turret.rsfr
+[run]
+command = ../build/turret {fps} --buggy
+
+[allow]
+shots = 0
+heat = 1% 1 frame
