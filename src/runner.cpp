@@ -9,7 +9,7 @@
 
 #include "godot_probe.h"
 #include "json.h"
-#include "process.h"
+#include "child_process.h"
 #include "text.h"
 
 namespace fs = std::filesystem;
