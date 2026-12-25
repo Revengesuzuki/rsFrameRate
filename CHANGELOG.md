@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.3 - 26 December 2026
+
+- Godot projects that turn GDScript warnings into errors can be checked. Before, the
+  script that plays the scenario did not load there.
+- A value that only changes in the first two frames is `NOT CHECKED` instead of
+  `DIFFERENT`. It happens when a game pauses itself as soon as it starts.
+- When a node disappears before the end at every rate, its values say when they were last
+  seen.
+- A value that kept a constant distance after one event also names the value that was
+  different before it. In a game with a wrong jump the hint only pointed to the wall that
+  the player hit afterwards.
+- "One event a frame early or late" is only said when one frame is enough to explain the
+  distance.
+- A value that changes faster at low frame rates gets a better explanation. It is mostly
+  the delta time of a frame in a physics step, not a one-time change.
+
 ## 0.2.2 - 26 December 2026
 
 - When a value keeps a constant distance after one event, the report says so and gives

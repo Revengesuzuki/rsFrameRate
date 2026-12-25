@@ -140,15 +140,17 @@ command = Linux/MyGame.sh -nullrhi -nosound -unattended -UseFixedTimeStep -FPS={
 frame counter also runs while the game is paused, so for `frame` count the frames in
 which game time moves.
 
-This was tried with packaged Development builds on Linux, see below. The editor,
-Shipping builds and Windows were not. There is no `[watch]`, `[input]` or `scan` for
-Unreal.
+This was tried with packaged Development builds on Linux, see below. The lines came from
+a script outside the game. **A game that writes them itself, with `UE_LOG` or from a
+Blueprint, has not been tried**, because that needs a machine with the engine. Neither
+have the editor, Shipping builds and Windows. There is no `[watch]`, `[input]` or `scan`
+for Unreal.
 
 ## On GitHub Actions
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.2
+- uses: Revengesuzuki/rsFrameRate@v0.2.3
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -182,7 +184,8 @@ report says so.
 
 A value can also end up a fixed distance away after one event: a level restarts or an
 animation ends one frame later, and the player stands one step further on. That stays
-`DIFFERENT`, but the report says about when it happened:
+`DIFFERENT`, but the report says about when it happened, and which other value was
+different before it:
 
 ```
     From about 1.0 s on it is 5 lower at 30 FPS, and that stays so.
@@ -200,7 +203,10 @@ look the same.
 | `DIFFERENT` | The value left the allowed range, in both runs at that rate. |
 | `SAME` | It moved, and stayed inside. |
 | `NEVER MOVED` | It kept one value all the time, so it proves nothing. |
-| `NOT CHECKED` | Two runs at the same rate already disagree, the value depends on random numbers, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
+| `NOT CHECKED` | Two runs at the same rate already disagree, the value depends on random numbers or only changes in the first two frames, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
+
+`(last seen at 0.5 s)` behind a name means that the value was gone after that at every
+rate, for example because the node was freed. The rest of the run says nothing about it.
 
 Exit code 1 means something is different. 2 means something could not be checked,
 or no value moved at all. 0 means everything was compared and at least one value
@@ -211,11 +217,12 @@ moved. `--json FILE` writes the same results for scripts.
 - Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
 - C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
   small patch that gives them a fixed step.
-- 106 scenarios in 99 open source Godot projects, with hand-picked values and the
-  default allowance. 74 had no finding. In 21 the code really depends on the frame
-  rate. Three were false alarms, see the limits below. Eight could not be checked,
-  six of them because of random numbers.
-- 39 frame rate mistakes put into copies of those projects on purpose. All were found.
+- 159 scenarios in 150 open source Godot projects, with hand-picked values and the
+  default allowance. 116 had no finding. In 29 the code really depends on the frame
+  rate. Three were false alarms, see the limits below. Ten could not be checked, seven
+  of them because of random numbers, and in one nothing moved.
+- 65 frame rate mistakes put into copies of those projects on purpose. 64 were found. The
+  last one sent a value to infinity, and that run was `NOT CHECKED`.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
@@ -231,13 +238,16 @@ Known limits:
   such values end up as `NOT CHECKED`. A C++ game has to avoid the real clock
   itself.
 - Godot runs headless, where the mouse can't be captured. Code that checks for
-  `MOUSE_MODE_CAPTURED` will ignore the mouse input.
+  `MOUSE_MODE_CAPTURED` will ignore the mouse input, and a game that pauses without it
+  stands still.
 - A level restart waits for the next frame. If a key is held meanwhile, the player can
   end up one physics step further at another rate.
 - Slow motion on a hit also starts with a frame. One physics step more or less before
   it can move a landing by a tenth of a second.
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
+- A game that calls `randomize()` gets other numbers in every run, and what depends on
+  them is `NOT CHECKED`.
 - The random seed is set before the scene loads. Autoloads that draw random
   numbers earlier are not covered.
 - Another frame rate can change the order in which a game draws its random numbers, and
