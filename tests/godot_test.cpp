@@ -122,6 +122,35 @@ std::string oneNode(const std::string& script) {
            "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
 }
 
+// The level restarts while a key is held. At 30 FPS one more physics step runs before
+// the restart, and the player ends up one step behind.
+constexpr const char* kRestart = R"(extends Node2D
+static var lives := 2
+
+func _physics_process(delta: float) -> void:
+	if Input.is_action_pressed("walk"):
+		position.x += 200.0 * delta
+	if lives == 2 and position.x > 61.0:
+		lives = 1
+		get_tree().reload_current_scene()
+)";
+
+// The attack begins when a tween ends, and that follows the drawn frames. At 30 FPS it
+// begins one physics step earlier, and the player is still there.
+constexpr const char* kAttack = R"(extends Node2D
+var health := 100.0
+var attacking := false
+
+func _ready() -> void:
+	create_tween().tween_callback(func(): attacking = true).set_delay(0.62)
+
+func _physics_process(delta: float) -> void:
+	position.x += 200.0 * delta
+	if attacking and position.x < 125.0:
+		attacking = false
+		health -= 10.0
+)";
+
 constexpr const char* kScenario = R"([run]
 engine = godot
 seconds = 2
@@ -173,6 +202,10 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "slow.tscn") << oneNode("slow.gd");
     std::ofstream(dir / "dice.gd") << kDice;
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
+    std::ofstream(dir / "restart.gd") << kRestart;
+    std::ofstream(dir / "restart.tscn") << oneNode("restart.gd");
+    std::ofstream(dir / "attack.gd") << kAttack;
+    std::ofstream(dir / "attack.tscn") << oneNode("attack.gd");
 }
 
 int main(int argc, char** argv) {
@@ -252,6 +285,14 @@ int main(int argc, char** argv) {
     CHECK(has("NOT CHECKED  first: it depends on random numbers"));
     CHECK(has("NOT CHECKED  second: it depends on random numbers"));
     CHECK(has("DIFFERENT    steps"));
+
+    // One event on another frame leaves a constant distance. That stays a finding.
+    CHECK(scenario(scene + "restart.tscn\n[watch]\nplayer = .:position\n[input]\n"
+                           "1/2 = press walk\n3/2 = release walk\n") == 1);
+    CHECK(has("DIFFERENT    player.x") && has("s on it is 3.33333 lower at 30 FPS"));
+    CHECK(has("moves that far in about 17 ms"));
+    CHECK(scenario(scene + "attack.tscn\n[watch]\nhealth = .:health\n") == 1);
+    CHECK(has("DIFFERENT    health") && has("From about 0.6 s on it is 10 lower at 30 FPS"));
     if (failures) std::puts(output.c_str());
 
     fs::remove_all(dir);

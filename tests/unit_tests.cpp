@@ -189,6 +189,76 @@ void testMissedPeaks() {
     CHECK(compareRuns(c, far).exitCode() == 0);
 }
 
+// One value at every rate, given as a function of time and rate.
+Finding only(const std::function<double(double t, int rate)>& f, double seconds = 3) {
+    const auto c = basic();
+    const auto r = compareRuns(c, play(c, [&](double t, double dt, double) {
+        return f(t, static_cast<int>(std::lround(1 / dt)));
+    }, seconds));
+    CHECK(r.findings.size() == 1 && r.exitCode() == 1);
+    return r.findings.at(0);
+}
+
+// What a node shows that walks in 60 physics steps a second.
+double steps(double t) { return std::floor(t * 60 + 1e-6); }
+
+void testOneLateEvent() {
+    // The level restarts at 1 s while a key is held until 1.5 s. One rate loses a step.
+    for (const int late : {30, 144, 240})
+        for (const int lost : {-1, 1})
+            for (const double again : {9.0, 2.0}) {  // the key is pressed once more, or not
+                const auto f = only([&](double t, int rate) {
+                    if (steps(t) <= 60) return steps(t);
+                    return steps(std::min(t, 1.5)) - 60 - (rate == late ? lost : 0) +
+                           steps(std::max(t, again)) - steps(again);
+                });
+                CHECK(f.verdict == Finding::Different && f.growth == Growth::Late);
+                CHECK(std::abs(f.offset + lost) < 0.3 && std::abs(f.delay - 1.0 / 60) < 0.01);
+                CHECK(f.from > 0.85 && f.from < 1.6);
+            }
+
+    // A player who has to speed up again. At 30 FPS a step is lost, above 60 half a step
+    // is won, and all four rates together look almost like a coarse calculation.
+    const auto slow = only([](double t, int rate) {
+        double x = 0, v = 0;
+        for (int n = 1; n <= steps(t); ++n) {
+            const double share = n != 61 ? 1 : rate == 30 ? 0 : rate == 60 ? 1 : 1.5;
+            if (n == 61) x = v = 0;
+            v += std::clamp((n <= 100 ? 200 : 0) - v, -10.0, 10.0) * share;
+            x += v / 60 * share;
+        }
+        return x;
+    });
+    CHECK(slow.growth == Growth::Late && std::abs(slow.from - 1) < 0.2 && slow.delay < 0.02);
+
+    // An animation ends a frame later, and that decides whether the enemy hits.
+    const auto hit = only([](double t, int rate) { return t < 1 || rate == 30 ? 100.0 : 90.0; });
+    CHECK(hit.growth == Growth::Once && hit.offset == 10 && std::abs(hit.from - 1) < 0.05);
+
+    // Mistakes that also end in a constant distance, but don't come from one event.
+    const auto c = basic();
+    const auto dash = compareRuns(c, play(c, [](double t, double dt, double v) {
+        return v + 200 * dt + (t >= 1 && t - dt < 1 - 1e-9 ? 3000 * dt : 0);
+    }));
+    CHECK(dash.exitCode() == 1 && dash.findings.at(0).growth == Growth::OnceTimesDelta);
+    const auto slower = only([](double t, int rate) { return std::min(t, 1.5) * (rate == 30 ? 194 : 200); });
+    CHECK(slower.growth == Growth::Unclear);
+    const auto drift = only([](double t, int rate) { return t * (rate == 240 ? 190 : 200); });
+    CHECK(drift.growth == Growth::Unclear);
+    const auto twice = only([](double t, int rate) { return rate == 30 ? 0.0 : std::floor(t); });
+    CHECK(twice.growth == Growth::Unclear);
+    // A pause counted in frames: one rate differs once, the others again and again.
+    const auto pause = only([](double t, int rate) { return std::floor(std::lround(t * rate) / 60); });
+    CHECK(pause.growth == Growth::Unclear);
+    const auto burst = compareRuns(c, play(c, [](double t, double, double v) { return v + (t > 0.5 && t < 1); }));
+    CHECK(burst.exitCode() == 1 && burst.findings.at(0).growth == Growth::WithRate);
+    // Coarse braking: the difference builds up while the speed goes down.
+    const auto brake = compareRuns(c, play(c, [](double t, double dt, double v) {
+        return v + std::max(0.0, 400 - 500 * t) * dt;
+    }));
+    CHECK(brake.exitCode() == 1 && brake.findings.at(0).growth == Growth::Shrinks);
+}
+
 void testUnreliableRuns() {
     const auto c = basic();
     int calls = 0;
@@ -314,6 +384,7 @@ int main() {
     testConfig();
     testVerdicts();
     testMissedPeaks();
+    testOneLateEvent();
     testUnreliableRuns();
     testRandomNumbers();
     testAngles();
