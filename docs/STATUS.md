@@ -1,7 +1,7 @@
 # Status
 
-Last updated 25 December 2026. Version 0.1.0 is released, in the private repository.
-`main` has two fixes that are not in it, see the changelog.
+Last updated 25 December 2026. Version 0.2.0 is released, in the private repository.
+Nothing on `main` is newer than the release.
 
 ## Done
 
@@ -17,18 +17,47 @@ Last updated 25 December 2026. Version 0.1.0 is released, in the private reposit
 - CI on Linux for every push. With `all_systems`, started by hand, it also runs on
   Windows and macOS and includes Godot and the action.
 
+- An `rsfr` line is found behind a log prefix, so packaged Unreal games work through
+  `command`.
+
 ## Tested on
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.1.0: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 18 on commit a53cb81. The fixes
-  after it were only tested on Linux.
-- The published 0.1.0 files, after downloading them again: the Linux program with a
-  C++ game and two Godot projects, the Windows program with a C++ game under Wine.
-  Godot itself does not run under that Wine.
+  0.2.0: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 24 on commit b4fa08c.
+- The published 0.2.0 files, after downloading them again: the Linux program with the
+  C++ example, the Godot test and the Unreal game below. The other two have the same
+  checksums as the files from the CI run and were not started again.
 - Two real C++ games with a variable time step.
+
+### Unreal
+
+Unreal can't be installed on the build machine: the engine and its containers need an
+Epic account. Packaged games don't. Tried on 25 December 2026, all on Linux, as a user
+without root rights, because Unreal does not start as root:
+
+- Cosys-AirSim 4.0.0, `Blocks_packaged_Linux_58_400.zip` (544 MB) from its GitHub
+  releases. Unreal 5.8.2, Development.
+- AirSim 1.8.1, `Blocks.zip`, Unreal 4.27.2, Development. Only the options were tried.
+
+What came out:
+
+- `-UseFixedTimeStep -FPS=N -seconds=5` ends the game by itself with exit code 0 after
+  5 N + 6 or 7 frames, at 30 and 144 in both engines. A run takes about 2.5 seconds.
+  At 240, tried in 5.8 with `-deterministic`, it is the same. With `-FPS` alone the
+  step is not fixed.
+- On Linux the log goes to stdout by itself. `-stdout` alone leaves out most lines.
+- Unreal holds stdout back while it runs into a pipe and writes the rest when it quits.
+  After a crash or a timeout the last lines can be missing.
+- The frame number in the log also counts paused frames, so it is no use as `frame=`.
+- The simulator's Python interface moved the game on and ran `rsfr t=...` as a console
+  command. Unreal answers with `[date][frame]Command not recognized: rsfr t=...`, which
+  is a line of its real log. Values from `UE_LOG` or Print String were not tried.
+- A box in free fall: `SAME` at all four rates, both runs agree. A counter with a fixed
+  step per frame: `DIFFERENT`. A driven car was `NOT CHECKED`, because the script
+  outside often lets two frames pass, and the throttle then starts on another frame.
 
 ### False alarms
 
@@ -100,12 +129,17 @@ damping by a fixed factor.
 - No source file may be called `process.h`. It hides the Windows header of that name
   and breaks `<thread>`.
 
+- Inside a log line only `rsfr t=` counts, after a space, `:`, `]` or `|`. A line that
+  just mentions rsfr is not an error.
+- There is no `engine = unreal`. The options fit into `command`, and pressing buttons
+  would need a plugin that can't be compiled here.
+
 ## Next
 
-1. Unreal: find out what a scenario needs there, and whether it can be tested without
-   an Unreal installation on the build machine.
-2. 0.1.1 or 0.2.0 with the fixes on `main`. It needs one full CI run, so it can wait
-   for more changes.
+1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
+   That needs a machine with the engine.
+2. Godot projects with new scenarios, to look for false alarms again now that scenes
+   load differently and the mouse is steadied.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
