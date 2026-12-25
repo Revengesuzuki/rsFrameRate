@@ -102,7 +102,26 @@ bool has(const std::string& part) {
 
 }  // namespace
 
+void writeProject(const fs::path& dir) {
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    std::ofstream(dir / "project.godot") << kProject;
+    std::ofstream(dir / "main.tscn") << kScene;
+    std::ofstream(dir / "player.gd") << kPlayer;
+}
+
 int main(int argc, char** argv) {
+    // CI gives this project to the action, with the values that are right.
+    if (argc == 3 && std::string(argv[1]) == "--project") {
+        const fs::path dir = argv[2];
+        writeProject(dir);
+        std::string text = kScenario;
+        for (const std::string line : {"turned = Player:turned\n", "look_wrong = Player:look_wrong\n",
+                                       "clock = Player:clock\n"})
+            text.erase(text.find(line), line.size());
+        std::ofstream(dir / "right.rsfr") << text;
+        return 0;
+    }
     const char* godot = std::getenv("GODOT");
     if (argc < 2 || !godot) {
         std::puts("skipped: set GODOT to a Godot 4 binary");
@@ -110,11 +129,7 @@ int main(int argc, char** argv) {
     }
     const std::string tool = fs::absolute(argv[1]).string();
     const fs::path dir = fs::temp_directory_path() / "rsframerate godot test";
-    fs::remove_all(dir);
-    fs::create_directories(dir);
-    std::ofstream(dir / "project.godot") << kProject;
-    std::ofstream(dir / "main.tscn") << kScene;
-    std::ofstream(dir / "player.gd") << kPlayer;
+    writeProject(dir);
     auto scenario = [&](std::string text) {
         text.insert(text.find('\n') + 1, "godot = " + std::string(godot) + "\n");
         std::ofstream(dir / "test.rsfr") << text;
