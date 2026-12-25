@@ -8,6 +8,11 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+option(RSFR_STATIC "Link the runtime libraries into the program, for downloads" OFF)
+if(RSFR_STATIC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 if(MSVC)
   add_compile_options(/W4 /utf-8 /permissive-)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
@@ -26,7 +31,12 @@ target_link_libraries(rsfr PUBLIC Threads::Threads)
 
 add_executable(rsframerate src/main.cpp)
 target_link_libraries(rsframerate PRIVATE rsfr)
+if(RSFR_STATIC AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_options(rsframerate PRIVATE -static)
+endif()
 install(TARGETS rsframerate)
+install(FILES README.md CHANGELOG.md LICENSE NOTICE DESTINATION .)
+install(DIRECTORY examples DESTINATION .)
 
 add_executable(turret examples/turret.cpp)
 
@@ -47,3 +57,14 @@ if(BUILD_TESTING)
   add_test(NAME godot COMMAND godot_test $<TARGET_FILE:rsframerate>)
   set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
+
+# cpack in the build folder writes rsframerate-0.1.0-linux-x64.zip and the like.
+string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" platform)
+string(REPLACE darwin macos platform "${platform}")
+string(REGEX REPLACE "amd64|x86_64" x64 platform "${platform}")
+set(CPACK_GENERATOR ZIP)
+set(CPACK_PACKAGE_FILE_NAME "rsframerate-${PROJECT_VERSION}-${platform}")
+if(NOT APPLE)  # stripping can break the signature every ARM Mac asks for
+  set(CPACK_STRIP_FILES ON)
+endif()
+include(CPack)

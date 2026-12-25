@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0 - 25 December 2026
+
+First release.
+
+- Plays a scenario at 30, 60, 144 and 240 FPS, twice at each rate, and compares the
+  values the game reports.
+- Works with any program that takes the frame rate as an option and prints `rsfr`
+  lines, and with Godot 4.3 or newer without changing the project.
+- Presses input actions and moves the mouse in Godot scenarios.
+- An allowance per value: an amount, a percentage, a number of frames, or an angle.
+- Text and JSON reports with the first difference, the values at every rate, and a hint
+  when the difference follows the frame rate or shrinks with the length of a frame.
+- `rsframerate scan` lists the values of a Godot scene that are worth watching.
+- A GitHub Action that can download Godot and writes the report into the job summary.
+- Programs for Linux x64, Windows x64 and macOS on ARM.
+
+Unreal, Unity and Godot 3 are not supported.

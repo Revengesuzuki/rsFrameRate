@@ -30,9 +30,14 @@ buttons. For your own C++ engine you add one command line option and one
 
 It does not measure performance, and it can't judge a value you don't list.
 
-## Build
+## Get it
 
-CMake 3.20 and a C++20 compiler, nothing else.
+[Releases](https://github.com/Revengesuzuki/rsFrameRate/releases) have a zip for
+Linux x64, Windows x64 and macOS on ARM. The program is `bin/rsframerate`, and it
+needs nothing else installed. It is not signed, so macOS or Windows may warn about a
+downloaded copy.
+
+To build it you need CMake 3.20 and a C++20 compiler:
 
 ```
 cmake -B build
@@ -123,7 +128,7 @@ because of what it finds, since many of those differences are harmless.
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@main
+- uses: Revengesuzuki/rsFrameRate@v0.1.0
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
