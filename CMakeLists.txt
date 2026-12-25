@@ -18,7 +18,7 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(rsfr STATIC
-  src/compare.cpp src/config.cpp src/process.cpp
+  src/child_process.cpp src/compare.cpp src/config.cpp
   src/recording.cpp src/report.cpp src/runner.cpp)
 target_include_directories(rsfr PUBLIC src)
 target_compile_definitions(rsfr PUBLIC RSFR_VERSION="${PROJECT_VERSION}")

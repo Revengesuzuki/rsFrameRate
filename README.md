@@ -131,8 +131,9 @@ moved. `--json FILE` writes the same results for scripts.
 - C++ games: the example here, and Extreme Tux Racer with a small patch that
   gives it a fixed step.
 
-There is code for Windows and macOS, but it has not been run there yet. Unreal,
-Unity and Godot 3 are not supported.
+The Windows build passes its tests for C++ games under Wine. It has not been run
+on a real Windows machine or on macOS yet. Unreal, Unity and Godot 3 are not
+supported.
 
 Known limits:
 
