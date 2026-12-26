@@ -293,6 +293,20 @@ What came out:
 - All eight games again with 0.2.9: 48 right hints, none wrong, none missing for a kind that has one, and
   the gem that the game shows at every rate. That is no new result, because the games are used up.
 
+### New games for the hints
+
+The plan was written on 26 December 2026, before the first run. There is a new hint: a value that falls
+behind by a little at several moments, and moves as it should in between. The first eight games were used to build
+it, so they say nothing about it.
+
+- **Games:** six new ones in `tests/hint_games.cpp`, numbers 9 to 14, with 35 mistakes. The SHA-256 of the file is
+  `6929a87599aca7c1eb34cdcf6ae779d40597cb25ca037c5927704a1a17209474`. Until the plan was written only the games
+  without a mistake were played, and nothing was found in them.
+- **How:** all of them are played once with the program from the commit with this plan. Mistakes in the games
+  themselves can be corrected, and each correction is written down.
+- **Good enough:** as before. At least 9 of 10 hints are right, and at least 8 of 10 mistakes of a kind that has a
+  hint get one.
+
 ### Sixth group
 
 The plan was written on 26 December 2026, before the first run. The tool is the one from
@@ -682,6 +696,9 @@ time in physics code, and a fixed step in every frame.
   and no change may be further away than the allowed frames.
 - Setting a seed with `seed()` is not looked for in the source. The probe sees when the
   global random numbers don't follow from its own seed.
+- The hint for several moments looks at the time by which a run is behind, which is the distance divided by the
+  speed. It has to be the same in stretches of at least four samples and to change by 0.4 of a frame or more between
+  them, always in the same direction. It is only used when no other hint fits.
 - The hint for waits needs one wait that explains the steps at every rate: at least four equal
   steps, no step in every frame, and each mean time between them no more than one frame longer.
 - A value that is partly right only gets the hint for a fixed step per frame when its changes
