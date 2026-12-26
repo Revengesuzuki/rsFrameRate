@@ -333,6 +333,25 @@ void testOneLateEvent() {
     const auto walk = compareRuns(basic(), landing);
     CHECK(walk.findings.at(1).growth == Growth::Late && walk.findings.at(1).earlier == "p.y");
 
+    // A ball between two walls loses a little time at each of them. The way back turns the
+    // distance around, so at the second wall it changes by more than what is left of it.
+    const auto ball = [](double t, double lost) {
+        double way = 150, x = 0;
+        for (double left = t;;) {
+            const double wall = (100 - x * (way > 0 ? 1 : -1)) / 150;
+            if (left <= wall) return x + way * left;
+            left = std::max(0.0, left - wall - lost);
+            x = way > 0 ? 100 : -100;
+            way = -way;
+        }
+    };
+    for (const int early : {30, 144, 240})
+        for (const int way : {-1, 1}) {
+            const double lost = way * (early == 30 ? 0.05 : 0.03);  // one alone is allowed
+            const auto f = only([&](double t, int rate) { return ball(steps(t) / 60, 0.06 + (rate == early ? lost : 0)); });
+            CHECK(f.growth == Growth::Unclear);
+        }
+
     // Mistakes that also end in a constant distance, but don't come from one event.
     const auto c = basic();
     const auto dash = compareRuns(c, play(c, [](double t, double dt, double v) {
@@ -478,7 +497,7 @@ void testRandomNumbers() {
     auto reseeded = play(c, [](double, double dt, double v) { return v + dt; });
     for (auto& run : reseeded)
         run.seeds = {{"", run.repeat ? "[1, 2]" : "[3, 4]"}, {"A:rng", std::to_string(run.repeat)}, {"B:rng", "7"}};
-    CHECK(seedNote(compareRuns(c, reseeded)).empty());  // nothing disagrees, so there is nothing to explain
+    CHECK(disagreementNote(compareRuns(c, reseeded)).empty());  // nothing disagrees, so there is nothing to explain
     for (auto& run : reseeded)
         for (auto& s : run.values["v"]) s.v *= 1 + run.repeat;
     const auto n = compareRuns(c, reseeded);
@@ -688,6 +707,26 @@ void testTimeScales() {
     };
     CHECK(compareRuns(c, shot(1.0 / 60)).exitCode() == 0);
     CHECK(compareRuns(c, shot(0.1)).exitCode() == 1);
+    // Two runs at one rate, and the real clock ends the slow motion later in the first one.
+    auto clocked = runs;
+    for (auto& r : clocked)
+        if (r.repeat == 0) r.timeScales[1].t += 0.2;
+    CHECK(!compareRuns(c, clocked).clockedScale);  // no value depends on it
+    for (auto& r : clocked)
+        if (r.repeat == 0)
+            for (auto& s : r.values["v"]) s.v += s.t > 1 ? 50 : 0;
+    const auto clock = compareRuns(c, clocked);
+    CHECK(clock.exitCode() == 2 && clock.clockedScale && clock.clockedScale->rate == 30);
+    CHECK(has(asText(clock), "slow motion began at 0.533333 s. In the first one it\n    ended at 1.03333 s, in the second one it ended at 0.833333 s"));
+    CHECK(has(asJson(clock, "x"), "\"clockedScale\":{\"rate\":30,") && has(asJson(same, "x"), "\"clockedScale\":null"));
+    for (auto& r : clocked)
+        if (r.repeat == 0) r.timeScales.pop_back();
+    CHECK(has(asText(compareRuns(c, clocked)), "did not end, in the second one it ended at 0.833333 s"));
+    // When it already begins at another moment, the clock is not the likely reason.
+    for (auto& r : clocked)
+        if (r.repeat == 0) r.timeScales[0].t += 0.1;
+    CHECK(!compareRuns(c, clocked).clockedScale);
+
     // A tween asks for another scale in every frame. Those can't be moved.
     auto tween = runs;
     for (auto& r : tween) r.timeScales[1].scale = 1.0 / r.rate;

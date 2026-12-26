@@ -468,6 +468,9 @@ void writeProject(const fs::path& dir) {
         {"hit_stop", hitScript("0.0", wait)},
         {"hit_frames", hitScript("0.05", "pass", "5")},  // as many drawn frames at every rate
         {"hit_frame", hitScript("0.05", "pass", "3")},
+        {"hit_clock", hitScript("0.05", "var end := Time.get_ticks_msec() + 40\n"
+                                        "\twhile Time.get_ticks_msec() < end: await get_tree().process_frame\n"
+                                        "\tEngine.time_scale = 1.0")},
         {"hit_rate", hitScript("0.05 if get_process_delta_time() > 0.01 else 0.3", wait)}};
     for (const auto& [name, script] : hits) {
         std::ofstream(dir / (name + ".gd")) << script;
@@ -616,6 +619,10 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "clock.tscn\n[watch]\nenemy = .:position\n") == 2);
     CHECK(has("The game takes a seed from the clock:\n    res://clock.gd:6\n    res://clock.gd:9\n"));
     CHECK(output.find("randomize()") == std::string::npos);
+    CHECK(scenario(scene + "hit_clock.tscn\n[watch]\nplayer = .:position\n") == 2);
+    CHECK(has("NOT CHECKED  player.x") && has("the game may look at the real clock to end it") && output.find("may be the reason") == std::string::npos);
+    scenario(scene + "hit_clock.tscn\n");
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# So the game may look at the real clock to end it"));
     scenario(scene + "generator.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# .:rng starts from a new seed"));
 
