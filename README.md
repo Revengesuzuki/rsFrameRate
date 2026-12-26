@@ -1,6 +1,4 @@
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/banner-light.webp"><img width="100%" src="docs/images/art/banner-dark.webp" alt="rsFrameRate. A stopwatch with a film reel for a face."></picture>
-
-Your game works at 60 FPS. Does it at 144?
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/banner-light.webp"><img width="100%" src="docs/images/art/banner-dark.webp" alt="rsFrameRate. Your game works at 60 FPS. Does it at 144? A stopwatch with a film reel for a face."></picture>
 
 You test on one machine, at one frame rate. A line like `health += 0.25` in the
 update loop looks fine there, and heals four times as fast for a player with a
@@ -341,11 +339,11 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. A camera shake that draws some in every drawn frame is
   enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays
-  the scenario with three other seeds, and up to four times at every rate with random numbers of its own for
-  each step, the same ones at every rate. If nothing is left of the difference in the second case,
+  the scenario with three other seeds, and up to six times at every rate with random numbers of its own for
+  each step or for each place in the scripts, the same ones at every rate. If nothing is left of the difference in the second case,
   the value is `SAME (random numbers dealt again)`. If the seeds change it about as much, it is
-  `NOT CHECKED`. Something that waits and is only over in another step can get other numbers even then, and
-  generators that the game makes itself are not dealt again. A chance that is taken in every drawn frame and never
+  `NOT CHECKED`. Something that waits and is only over in another step can get other numbers even then, for example
+  when a static function draws them for several objects. A chance that is taken in every drawn frame and never
   comes in those runs would be missed.
 
 ## License

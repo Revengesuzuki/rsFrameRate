@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- A third way to deal random numbers again, for bots that decide in drawn frames: every place in the scripts that draws one
+  gets numbers of its own, for each object. It also covers generators that a script makes itself. The scripts are only
+  changed in memory.
+- The packages have the pictures of the readme.
+
 ## 0.2.10 - 27 December 2026
 
 - A Godot game that picks a new seed in every run can be compared now, with `randomize()` or with a
