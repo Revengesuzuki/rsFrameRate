@@ -1,10 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.4 is released, in the private repository.
-0.2.5 is finished on `main` and passed the full CI run, but it is only a draft on the
-releases page. The three packages from CI run 39 still have to be attached. GitHub keeps
-them until 2 January 2027. After that `release.yml` has to run once with `v0.2.5`. The
-readme already names `v0.2.5` for the action, and that tag doesn't exist before then.
+Last updated 26 December 2026. Version 0.2.5 is released, in the private repository.
 
 ## Done
 
@@ -33,9 +29,8 @@ readme already names `v0.2.5` for the action, and that tag doesn't exist before 
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
   0.2.5: all three test groups with Godot 4.8, the action with a C++ game and a Godot
   project, and the packed program. That was CI run 39 on commit cdcf9f4.
-- The published 0.2.4 files, after downloading them again: the Linux program with the
-  Godot test, the Windows and macOS programs with the C++ example (run 2 of
-  `release.yml`). The Unreal game below was tried with 0.2.0.
+- The published 0.2.5 files: the Windows and macOS programs with the C++ example (run 3 of
+  `release.yml`). The files have the SHA-256 of the ones from CI run 39. The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
 ### Unreal
@@ -101,6 +96,28 @@ what came out of it, and each point has a test that failed before. There are two
 exceptions. The delay in the JSON report got its test afterwards. The folder names on
 Windows are in the end-to-end test, which passes there, but the failure before was only
 read from the code.
+
+### Restarts
+
+The plan, written on 26 December 2026 before the first run. The idea: the probe writes down
+when a new scene began. If a value is different and the scene did not change at the same
+moments, the reference rate runs once more with the changes at the moments of the other
+rate. If nothing is left of the difference, the value is `SAME`, with a note.
+
+- **Projects:** Godot 4 games with a license and `reload_current_scene` in a script, from
+  searches on GitHub, in the order of the SHA-256 of their names. They may have been used
+  in an earlier group. The first 40 are taken in which the keys of the fifth group move
+  something that is the same at every rate, and in which a restart works.
+- **Restarts:** a script in a copy calls `reload_current_scene()` in physics step 71, while
+  the key for "right" is held. In a second scenario it does so again in step 129, while
+  "left" is held. All values that `scan` calls the same without a restart are watched.
+- **False alarms:** each value that is `DIFFERENT` with a restart, unless the code depends on
+  the frame rate after it. Counted with 0.2.5 and with the change.
+- **Mistakes on purpose:** in at least 25 of the projects, all with the restart in step 71: a
+  fixed step per drawn frame in the new scene, one step there that is multiplied by the
+  delta time of a drawn frame, and a restart after a number of drawn frames.
+- **Good enough:** at least 9 of 10 scenarios with a false alarm in 0.2.5 have none any more,
+  no new one, and every mistake found that moves a value by more than the allowance.
 
 ### Fifth group
 
@@ -385,7 +402,6 @@ time in physics code, and a fixed step in every frame.
 
 ## Next
 
-0. Publish 0.2.5, see the top of this page.
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
 2. A restart of the level while a key is held is the only kind of false alarm that came up
