@@ -174,7 +174,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.6
+- uses: Revengesuzuki/rsFrameRate@v0.2.7
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -223,6 +223,12 @@ SAME         player.x (scene change moved)
 A change that comes later than the allowed frames stays a finding, and so does everything
 else that is different after it.
 
+Slow motion works the same way, for example the short stop that many games make on a hit.
+Godot takes `Engine.time_scale` when a drawn frame begins, so at 30 FPS one more physics
+step can run at full speed. The note in the report is `(time scale change moved)`. While
+the game is slow, the two allowed frames last longer too, because they count in the time of
+the game: at a tenth of the speed they are 20 frames.
+
 A value can also end up a fixed distance away after another kind of event: an animation
 ends one frame later, and the player stands one step further on. That stays `DIFFERENT`,
 but the report says about when it happened, and which other value was
@@ -244,7 +250,7 @@ look the same.
 | `DIFFERENT` | The value left the allowed range, in both runs at that rate. |
 | `SAME` | It moved, and stayed inside. |
 | `NEVER MOVED` | It kept one value all the time, so it proves nothing. |
-| `NOT CHECKED` | Two runs at the same rate already disagree, the value depends on random numbers or stands still after the first two frames, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
+| `NOT CHECKED` | Two runs at the same rate already disagree, only some of them have the value, it depends on random numbers or stands still after the first two frames, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
 
 `(last seen at 0.5 s)` behind a name means that the value was gone after that at every
 rate, for example because the node was freed. The rest of the run says nothing about it.
@@ -258,15 +264,19 @@ moved. `--json FILE` writes the same results for scripts.
 - Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
 - C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
   small patch that gives them a fixed step.
-- 204 scenarios in 195 open source Godot projects, with hand-picked values and the
-  default allowance. 150 had no finding. In 37 the code really depends on the frame
-  rate. Four were false alarms, see the limits below. Twelve could not be checked, seven
+- 249 scenarios in 240 open source Godot projects, with hand-picked values and the
+  default allowance. 183 had no finding. In 48 the code really depends on the frame
+  rate. Four were false alarms, see the limits below. 13 could not be checked, eight
   of them because of random numbers, and in one nothing moved.
-- 116 frame rate mistakes put into copies of those projects on purpose. 114 were found.
-  The other two were `NOT CHECKED`: one sent a value to infinity, and one only mattered
-  while the game started.
+- 142 frame rate mistakes put into copies of those projects on purpose. 139 were found.
+  The other three were `NOT CHECKED`: one sent a value to infinity, one only mattered
+  while the game started, and one was in a game that depends on random numbers.
 - 98 scenarios with a restart put into 49 Godot projects while a key is held. 79 had a
   finding with version 0.2.5. Five have one now: two are right, and three are false alarms.
+- 66 scenarios with slow motion put into 33 Godot projects. 48 had a finding with version
+  0.2.6 and none has one now. One could not be checked, because a position stops being a
+  number there when the time scale is 0. 81 frame rate mistakes next to the slow motion moved a value by more
+  than the allowance. 78 were found, and three were `NOT CHECKED` because of random numbers.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
@@ -288,8 +298,9 @@ Known limits:
   `reload_current_scene()` for example. A game that puts its nodes back by itself in a
   drawn frame can still give a false alarm. So can animations and timers that follow the
   drawn frames after a restart.
-- Slow motion on a hit also starts with a frame. One physics step more or less before
-  it can move a landing by a tenth of a second.
+- Slow motion that fades in or out asks for another time scale in every frame. Such changes
+  can't be moved, and one physics step more or less before them can move a landing. While
+  the game is slow, a difference that disappears again right after it is easy to miss.
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
 - A game that calls `randomize()` gets other numbers in every run, and what depends on

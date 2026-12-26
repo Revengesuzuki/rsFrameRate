@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.7 - 26 December 2026
+
+- Godot takes `Engine.time_scale` when a drawn frame begins, so slow motion on a hit can
+  start or end one physics step later at another rate. That alone is no longer a finding.
+  The tool plays the scenario again with the change at the same physics step, and if nothing
+  is left of the difference, the value is `SAME` with a note. Slow motion that lasts for a
+  number of drawn frames stays `DIFFERENT`.
+- In slow motion the allowed frames count in the time of the game. A shot that left one
+  frame late, which is allowed, was a finding as soon as the game slowed down.
+- A watched node that only some runs have makes its own values `NOT CHECKED`. The other
+  values are compared. Before, the whole scenario stopped there.
+- The JSON report has `timeScaleChanges` and `timeScaleMoved`.
+
 ## 0.2.6 - 26 December 2026
 
 - A level restart in a Godot game waits for the end of a drawn frame, so a player who holds
