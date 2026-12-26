@@ -143,6 +143,42 @@ func _process(_delta: float) -> void:
 			slow = 0
 )";
 
+// A shot leaves when a timer ends, and that is a drawn frame. So it is a little behind at
+// some rates, and in slow motion it takes much longer to get as far.
+constexpr const char* kShot = R"(extends Node2D
+var flying := false
+var flown := 0.0
+var steps := 0
+
+func _ready() -> void:
+	get_tree().create_timer(0.29).timeout.connect(func(): flying = true)
+
+func _process(_delta: float) -> void:
+	steps += 1
+
+func _physics_process(delta: float) -> void:
+	if flying:
+		flown += 60.0 * delta
+		position.x = pingpong(flown, 20.0)
+	if Engine.get_physics_frames() % 60 == 0:
+		Engine.time_scale = 0.05
+		get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+)";
+
+// One of the nodes is only there at 30 FPS.
+constexpr const char* kSometimes = R"(extends Node2D
+func _process(delta: float) -> void:
+	if delta > 0.03 and not has_node("Enemy"):
+		var enemy := Node2D.new()
+		enemy.name = "Enemy"
+		add_child(enemy)
+
+func _physics_process(delta: float) -> void:
+	position.x += 60.0 * delta
+	if has_node("Enemy"):
+		(get_node("Enemy") as Node2D).position.x += 1.0
+)";
+
 // Two timers go off at 0.51 and 0.52 s and each picks a speed. At 30 FPS both fall
 // into one frame, and the later one, which was started first, gets the first number.
 constexpr const char* kDice = R"(extends Node2D
@@ -437,6 +473,10 @@ void writeProject(const fs::path& dir) {
         std::ofstream(dir / (name + ".gd")) << script;
         std::ofstream(dir / (name + ".tscn")) << oneNode(name + ".gd");
     }
+    std::ofstream(dir / "shot.gd") << kShot;
+    std::ofstream(dir / "shot.tscn") << oneNode("shot.gd");
+    std::ofstream(dir / "sometimes.gd") << kSometimes;
+    std::ofstream(dir / "sometimes.tscn") << oneNode("sometimes.gd");
     std::ofstream(dir / "dice.gd") << kDice;
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
     std::ofstream(dir / "restart.gd") << kRestart;
@@ -597,10 +637,17 @@ int main(int argc, char** argv) {
     for (const std::string name : {"hit", "hit_stop"}) {
         CHECK(scenario(scene + name + ".tscn" + figure) == 1);
         CHECK(has("SAME         player.x (time scale change moved)") && has("DIFFERENT    spin"));
-        CHECK(has("At 30 FPS the time scale changed at 0.4 s, at 60 FPS at 0.383333 s"));
+        CHECK(has("At 240 FPS the time scale changed at 0.666667 s, at 60 FPS at 0.683333 s"));
     }
     for (const std::string name : {"hit_frames", "hit_frame", "hit_rate"})
         CHECK(scenario(scene + name + ".tscn" + figure) == 1 && has("DIFFERENT    player.x"));
+
+    CHECK(scenario(scene + "shot.tscn\n[watch]\nshot = .:position\nsteps = .:steps\n") == 1);
+    CHECK(has("SAME         shot.x") && has("DIFFERENT    steps"));
+
+    // A node that some runs don't have must not take the other values with it.
+    CHECK(scenario(scene + "sometimes.tscn\n[watch]\nplayer = .:position\nenemy = Enemy:position\n") == 2);
+    CHECK(has("SAME         player.x") && has("NOT CHECKED  enemy.x: never reported at 60 FPS"));
 
     // Without such a proof one event on another frame stays a finding.
     CHECK(scenario(scene + "attack.tscn\n[watch]\nhealth = .:health\n") == 1);

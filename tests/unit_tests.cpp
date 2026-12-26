@@ -345,6 +345,7 @@ void testUnreliableRuns() {
     const Rule fine = [](double, double dt, double v) { return v + dt; };
     auto missing = play(c, fine);
     missing[4].values.clear();
+    missing[5].values.clear();
     CHECK(has(compareRuns(c, missing).findings.at(0).reason, "never reported at 144 FPS"));
 
     auto crashed = play(c, fine);
@@ -587,10 +588,22 @@ void testJson() {
 
 }  // namespace
 
+// A value that only one of two runs has.
+void testSometimes() {
+    const auto c = basic();
+    auto runs = play(c, [](double t, double, double) { return t; });
+    for (auto& r : runs) r.values["enemy"] = r.values["v"];
+    runs[5].values.erase("enemy");
+    const auto r = compareRuns(c, runs);
+    CHECK(r.exitCode() == 2 && r.runsDisagree() && r.count(Finding::Same) == 1);
+    CHECK(has(asText(r), "NOT CHECKED  enemy: only one of two runs at 144 FPS reported it"));
+}
+
 // Slow motion begins and ends with a drawn frame. In these runs the figure walks into something
 // at 0.5 s.
 void testTimeScales() {
-    const auto c = basic();
+    auto c = basic();
+    c.allow["*"] = parseAllowance("0.1% 0.25 frames");  // so that one physics step is too much
     const double early = 31.0 / 60, late = 32.0 / 60;
     auto slowed = [](double from, double to) {
         return [=](double t, double, double) {  // it turns around half way
@@ -637,6 +650,19 @@ void testTimeScales() {
     for (auto& r : counted)
         if (r.rate == 60) r.timeScales[1].t = r.timeScales[0].t + 9.0 / 60;
     CHECK(compareRuns(c, counted).exitCode() == 1);
+    c = basic();
+    // A shot leaves half a frame of the slowest rate late, which is allowed. In slow motion it
+    // takes much longer to make up for that, but the distance is the same.
+    auto shot = [&](double lag) {
+        auto shots = play(c, [&](double t, double dt, double v) {
+            const double own = dt > 0.02 ? lag : 0.0, s = t - 0.95 * std::clamp(t - early, 0.0, 0.3);
+            return std::abs(std::max(0.0, s - 0.3 - own) - 0.15) + 0 * v;  // there and back
+        });
+        for (auto& r : shots) r.timeScales = {{early, early, 0.05}, {early + 0.3, early + 0.3, 1}};
+        return shots;
+    };
+    CHECK(compareRuns(c, shot(1.0 / 60)).exitCode() == 0);
+    CHECK(compareRuns(c, shot(0.1)).exitCode() == 1);
     // A tween asks for another scale in every frame. Those can't be moved.
     auto tween = runs;
     for (auto& r : tween) r.timeScales[1].scale = 1.0 / r.rate;
@@ -654,6 +680,7 @@ int main() {
     testRandomNumbers();
     testSceneChanges();
     testTimeScales();
+    testSometimes();
     testAngles();
     testJson();
     if (failures == 0) std::puts("ok");
