@@ -207,6 +207,43 @@ func _ready() -> void:
 	queue_free()
 )";
 
+// Nodes that come later: one stays, one leaves and comes back under the same name, one
+// moves to another parent. The second of two with the same name gets a name from Godot.
+constexpr const char* kSpawner = R"(extends Node2D
+var step := 0
+
+func spawn(title: String, script: String = "late") -> void:
+	var node := Node2D.new()
+	node.name = title
+	node.set_script(load("res://enemies/%s.gd" % script))
+	add_child(node)
+
+func _physics_process(_delta: float) -> void:
+	step += 1
+	if step == 30:
+		spawn("Boss")
+		spawn("Boss")
+		spawn("Mover")
+	if step == 60:
+		var mover: Node = $Mover
+		remove_child(mover)
+		$Boss.add_child(mover)
+	if step == 40 or step == 80:
+		spawn("Wave", "wave")
+	if step == 60:
+		$Wave.queue_free()
+)";
+
+constexpr const char* kLate = R"(extends Node2D
+var spun := 0.0
+
+func _process(_delta: float) -> void:
+	spun += 0.1
+
+func _physics_process(delta: float) -> void:
+	position.x += 100.0 * delta
+)";
+
 // The attack begins when a tween ends, and that follows the drawn frames. At 30 FPS it
 // begins one physics step earlier, and the player is still there.
 constexpr const char* kAttack = R"(extends Node2D
@@ -288,6 +325,10 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "seeded.gd") << kSeeded;
     std::ofstream(dir / "splash.gd") << kSplash;
     std::ofstream(dir / "splash.tscn") << oneNode("splash.gd");
+    std::ofstream(dir / "spawner.gd") << kSpawner;
+    std::ofstream(dir / "spawner.tscn") << oneNode("spawner.gd");
+    std::ofstream(dir / "enemies" / "late.gd") << kLate;
+    std::ofstream(dir / "enemies" / "wave.gd") << kLate;
     std::ofstream(dir / "attack.gd") << kAttack;
     std::ofstream(dir / "attack.tscn") << oneNode("attack.gd");
 }
@@ -376,6 +417,16 @@ int main(int argc, char** argv) {
     scenario(scene + "dice.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("steps = .:steps"));
     CHECK(output.find(".:first") == std::string::npos && has("depend on random numbers"));
+
+    // Nodes that are not there in the first frame.
+    scenario(scene + "spawner.tscn\n");
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0);
+    CHECK(has("\nboss_spun = Boss:spun\n") && has("\nboss = Boss:position\n") && has("\nwave = Wave:position\n"));
+    CHECK(has("Boss/Mover:position\n") && has("Mover:position\n") && output.find('@') == std::string::npos);
+    const std::string late = output;
+    CHECK(scenario(scene + "spawner.tscn\n" + late) == 1);
+    CHECK(has("DIFFERENT    boss_spun") && has("SAME         boss.x") && has("SAME         wave.x"));
+    if (failures) std::puts((late + output).c_str());
 
     // Why two runs disagree.
     CHECK(scenario(scene + "randomize.tscn\n[watch]\nenemy = .:position\n") == 2);

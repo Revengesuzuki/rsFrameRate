@@ -178,6 +178,15 @@ void testMissedPeaks() {
     auto lift = play(c, [](double t, double dt, double) { return t + (dt < 0.005 ? 0.03 : 0); });
     CHECK(compareRuns(c, lift).exitCode() == 0);
 
+    // A counter goes up in the last frame, and at slow rates it would one frame later. Nobody
+    // sees that any more. The same thing earlier, by more than two frames, is a finding.
+    auto counts = [&](double late) {
+        return compareRuns(basic(), play(basic(), [&](double t, double dt, double) {
+            return std::floor((t - (dt > 0.01 ? late * dt : 0)) / 0.2 + 1e-6);
+        })).exitCode();
+    };
+    CHECK(counts(1) == 0 && counts(2.5) == 1);
+
     // A peak that is really higher is still found.
     auto jump = play(c, [](double t, double dt, double) { return t < 1 ? t * (1 + dt * 6) : 0; });
     CHECK(compareRuns(c, jump).exitCode() == 1);
@@ -228,6 +237,27 @@ void testOneLateEvent() {
                 report.findings = {f};
                 CHECK(has(asJson(report, "x"), "\"delay\":" + exact(f.delay)));
             }
+
+    // The player had stopped before the restart, and the key goes up shortly after it. The
+    // speed near the restart can't be measured then, only the one from before.
+    for (const int late : {30, 144, 240}) {
+        const auto f = only([&](double t, int rate) {
+            if (t <= 2) return 5 * steps(std::min(t, 1.0));
+            return 5 * std::max(0.0, steps(std::min(t, 2.05)) - 120 - (rate == late));
+        });
+        CHECK(f.verdict == Finding::Different && f.growth == Growth::Late && std::abs(f.from - 2) < 0.1);
+    }
+
+    // A number that is set once, a bit lower at 30 FPS. It jumps and has no speed.
+    const auto spawned = only([](double t, int rate) { return t < 1 ? 0.0 : rate == 30 ? 470.0 : 477.0; });
+    CHECK(spawned.growth == Growth::Once);
+
+    // A walk from tile to tile, where each tile begins in the frame after the last one ended.
+    const auto tiles = compareRuns(basic(), play(basic(), [](double t, double dt, double) {
+        const double tile = 0.25 + dt, n = std::floor(t / tile);
+        return n + std::min(1.0, (t - n * tile) / 0.25);
+    }));
+    CHECK(tiles.findings.at(0).growth == Growth::Shrinks && has(asText(tiles), "an action that waits"));
 
     // A player who has to speed up again. At 30 FPS a step is lost, above 60 half a step
     // is won, and all four rates together look almost like a coarse calculation.
@@ -351,6 +381,11 @@ void testUnreliableRuns() {
     CHECK(paused.exitCode() == 2 && has(paused.findings.at(0).reason, "stands still after the first two frames"));
     const auto starts = compareRuns(c, play(c, [](double t, double dt, double) { return std::floor(dt * 60 + 1e-6) + (t > 1); }));
     CHECK(starts.exitCode() == 1);
+
+    // A shot that appears later at another place at every rate has nothing to do with that.
+    auto shot = play(c, [](double, double dt, double) { return 100 + 900 * dt; });
+    for (auto& r : shot) std::erase_if(r.values["v"], [](const Sample& s) { return s.t < 1; });
+    CHECK(compareRuns(c, shot).exitCode() == 1);
 
     // That says nothing against the other parts of a vector.
     auto lands = play(c, [](double, double dt, double) { return std::floor(dt * 60 + 1e-6); });
