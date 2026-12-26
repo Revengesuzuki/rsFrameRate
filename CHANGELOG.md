@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.8 - 26 December 2026
 
 - New hint for a counter that goes up in equal steps, such as shots or coins: when each wait
   is rounded up to the next drawn frame, the report shows the time between two steps.
@@ -9,6 +9,10 @@
 - A wait for a number of drawn frames gets the hint about waiting for frames.
 - The hint for a difference that shrinks with the length of a frame also names delta time
   that is multiplied once too often next to a part that is right.
+- A value that loses a little at several moments, such as a ball at each wall, is no longer
+  explained with one event.
+- When two runs disagree because the game ends its slow motion by the real clock, the report says
+  so. The JSON report has it as `clockedScale`.
 - `hint_games` in the build folder, not built unless asked for: small games with known mistakes
   that show whether the hints are right.
 

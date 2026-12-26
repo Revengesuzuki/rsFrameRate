@@ -174,7 +174,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.7
+- uses: Revengesuzuki/rsFrameRate@v0.2.8
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -279,7 +279,10 @@ moved. `--json FILE` writes the same results for scripts.
   than the allowance. 78 were found, and three were `NOT CHECKED` because of random numbers.
 - 53 known mistakes in eight small games made for this, to see whether the hint in the report
   describes them. In the four games that were kept back until the hints were ready, 19 of 21
-  hints were right. That is newer than version 0.2.7.
+  hints were right. The two wrong ones are fixed since.
+- 12 Godot games with slow motion of their own. Five had no finding, and in one the code depends
+  on the frame rate. In six a value could not be checked: two end the slow motion by the real clock,
+  and four depend on random numbers. There was no false alarm.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
@@ -294,6 +297,8 @@ Known limits:
   network) can't be compared. The second run is slowed down to expose this, and
   such values end up as `NOT CHECKED`. A C++ game has to avoid the real clock
   itself.
+- Some games end a hit stop by the real clock too. The report says when that is the likely reason.
+  `create_timer(0.1, true, false, true)` ignores the time scale and can be compared.
 - Godot runs headless, where the mouse can't be captured. Code that checks for
   `MOUSE_MODE_CAPTURED` will ignore the mouse input, and a game that pauses without it
   stands still.
@@ -312,7 +317,8 @@ Known limits:
   a script variable of a node holds it. Otherwise it lists lines of the source that make
   one or take a seed from the clock.
 - Another frame rate can change the order in which a game draws its random numbers, and
-  then an enemy gets another speed. When a Godot value differs, the tool therefore plays
+  then an enemy gets another speed. A camera shake that draws some in every drawn frame is
+  enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays
   the scenario with three other seeds. If they change the value about as much, it is
   `NOT CHECKED`.
 
