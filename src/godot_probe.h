@@ -10,6 +10,10 @@ namespace rsfr {
 // too. So this one has no warnings, and it loads the probe while warnings are off.
 inline constexpr const char* kGodotStart = R"gd(extends SceneTree
 
+# Before the autoloads are created, because they may draw random numbers too.
+func _init() -> void:
+	seed(OS.get_cmdline_user_args()[3].to_int())
+
 func _initialize() -> void:
 	var key: String = "debug/gdscript/warnings/enable"
 	var before: Variant = ProjectSettings.get_setting(key, true)
@@ -32,12 +36,22 @@ class Probe extends Node:
 	var t := 0.0
 	var scales := [1.0]  # what Engine.time_scale was at different points of this frame
 	var started := false
+	var waited := 0  # frames without a scene before it starts
 	var next := 0
 	var mice := []
 	var physics_moves := true
 	var ticks := 60  # physics steps per second in the project
 	var checked := {}
 	var found := []
+
+	# This comes after the _ready of every autoload, and those may set the physics rate.
+	func _ready() -> void:
+		# Spend the first frames with a slightly shorter physics step. The remainder keeps
+		# physics ticks off the frame boundary, where rounding would move a tick to
+		# the next frame at some rates (144) but not at others.
+		Engine.physics_jitter_fix = 0.0
+		ticks = Engine.physics_ticks_per_second
+		Engine.physics_ticks_per_second = fps + 1
 
 	func fail(text: String) -> void:
 		out.store_line("error " + text)
@@ -136,6 +150,12 @@ class Probe extends Node:
 				return text_of(name + ".x", v.x) + text_of(name + ".y", v.y) + text_of(name + ".z", v.z)
 		return ""
 
+	func path_of(node: Node) -> String:
+		var scene := get_tree().current_scene
+		if scene != null and (node == scene or scene.is_ancestor_of(node)):
+			return str(scene.get_path_to(node))
+		return str(node.get_path())
+
 	# Script variables, and where things with a script or a body are. Bones and
 	# nodes without a name of their own are left out.
 	func find_values(node: Node) -> void:
@@ -154,10 +174,7 @@ class Probe extends Node:
 			for p in node.get_property_list():
 				if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not names.has(p.name):
 					names.append(p.name)
-		var scene := get_tree().current_scene
-		var path := str(node.get_path())
-		if scene != null and (node == scene or scene.is_ancestor_of(node)):
-			path = str(scene.get_path_to(node))
+		var path := path_of(node)
 		var group: String = script.resource_path if script != null else node.get_class()
 		for p in names:
 			if text_of("v", node.get(p)).is_empty():
@@ -179,6 +196,30 @@ class Probe extends Node:
 				if not typeof(v) in [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3] or is_finite(v if v is float else v.length()):
 					line += text_of(f[2], v)
 		return line
+
+	# Two runs disagree when the game picks a new seed in each. The seed of the global
+	# random numbers can't be read, so this looks for the next two numbers among those
+	# that follow from the seed they started with.
+	func write_seeds() -> void:
+		var last := [randi(), randi()]
+		var same := RandomNumberGenerator.new()
+		same.seed = int(cfg.seed)
+		var before := same.randi()
+		for i in 1000000:
+			var number := same.randi()
+			if before == last[0] and number == last[1]:
+				last = []
+				break
+			before = number
+		out.store_line("seed \t%s" % str(last))
+		for node in get_tree().root.find_children("*", "", true, false):
+			if node == self or node.get_script() == null:
+				continue
+			for p in node.get_property_list():
+				if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+					var v = node.get(p.name)
+					if typeof(v) == TYPE_OBJECT and is_instance_valid(v) and v is RandomNumberGenerator:
+						out.store_line("seed %s:%s\t%d" % [path_of(node), p.name, v.seed])
 
 	func sample() -> String:
 		if cfg.scan:
@@ -205,6 +246,9 @@ class Probe extends Node:
 		if not started:  # the count begins with the scene
 			var scene := get_tree().current_scene
 			if scene == null:
+				waited += 1
+				if waited > 100:
+					fail("the scene left before its first frame; name the one it switches to")
 				return
 			started = true
 			get_tree().root.move_child(self, -1)
@@ -224,6 +268,7 @@ class Probe extends Node:
 				if not checked.has(w.name):
 					fail("%s: no node at '%s'" % [w.name, w.path])
 					return
+			write_seeds()
 			out.store_line("done")
 			out.close()
 			get_tree().quit(0)
@@ -253,12 +298,6 @@ func begin(tree: SceneTree) -> void:
 	for pair in [[NavigationServer2D, root.world_2d], [NavigationServer3D, root.world_3d]]:
 		if pair[0].has_method("map_set_use_async_iterations"):
 			pair[0].call("map_set_use_async_iterations", pair[1].navigation_map, false)
-	# Spend the first frames with a slightly shorter physics step. The remainder keeps
-	# physics ticks off the frame boundary, where rounding would move a tick to
-	# the next frame at some rates (144) but not at others.
-	Engine.physics_jitter_fix = 0.0
-	probe.ticks = Engine.physics_ticks_per_second
-	Engine.physics_ticks_per_second = probe.fps + 1
 	var tween := tree.create_tween()
 	tween.tween_callback(probe.start)
 )gd";

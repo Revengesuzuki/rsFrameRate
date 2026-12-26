@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "config.h"
+#include "judge.h"
 #include "report.h"
 #include "runner.h"
 #include "scan.h"
@@ -72,11 +73,7 @@ int main(int argc, char** argv) {
                         rates.c_str(), config.reference);
             std::fflush(stdout);
             auto runs = rsfr::runAll(config);
-            report = rsfr::compareRuns(config, runs);
-            if (config.engine == rsfr::Config::Godot && report.count(rsfr::Finding::Different) > 0) {
-                for (auto& r : rsfr::runOtherSeeds(config)) runs.push_back(std::move(r));
-                report = rsfr::compareRuns(config, runs);
-            }
+            report = rsfr::judge(config, runs);
         } catch (const std::exception& e) {
             report.problems.push_back(file + ": " + e.what());
         }

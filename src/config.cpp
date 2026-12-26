@@ -106,8 +106,8 @@ Allowance parseAllowance(std::string_view text, int line) {
 const Allowance& Config::allowanceFor(const std::string& value) const {
     static const Allowance standard;
     if (const auto it = allow.find(value); it != allow.end()) return it->second;
-    // position.x falls back to position
-    if (const auto dot = value.rfind('.'); dot != std::string::npos)
+    // player.position.x falls back to player.position and then to player
+    for (auto dot = value.rfind('.'); dot != std::string::npos && dot > 0; dot = value.rfind('.', dot - 1))
         if (const auto it = allow.find(value.substr(0, dot)); it != allow.end()) return it->second;
     if (const auto it = allow.find("*"); it != allow.end()) return it->second;
     return standard;
@@ -141,9 +141,12 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
     std::string section;
     std::set<std::string> seen;
     std::vector<std::pair<double, int>> boundaries;  // times to check once the rates are known
+    std::vector<std::pair<double, int>> inputs;
+    std::map<std::string, int> set;  // the lines of [run]
     bool referenceSet = false;
     int lineNo = 0;
 
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);  // some Windows editors add it
     std::istringstream in{std::string(text)};
     for (std::string raw; std::getline(in, raw);) {
         ++lineNo;
@@ -168,6 +171,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         if (section != "input" && !seen.insert(section + "\n" + key).second)
             fail(lineNo, "'" + key + "' is set twice");
 
+        if (section == "run") set[key] = lineNo;
         if (section == "allow") {
             c.allow[key] = parseAllowance(value, lineNo);
         } else if (section == "watch") {
@@ -181,6 +185,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
             if (t < 0) fail(lineNo, "input before the start");
             c.input.push_back(parseInput(t, value, lineNo));
             boundaries.emplace_back(t, lineNo);
+            inputs.emplace_back(t, lineNo);
             if (c.input.back().kind == InputEvent::Mouse)
                 boundaries.emplace_back(t + c.input.back().seconds, lineNo);
         } else if (key == "engine") {
@@ -214,6 +219,9 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         c.reference = c.rates.front();
     }
     if (c.engine == Config::Command) {
+        for (const char* key : {"project", "godot", "scene", "seconds", "seed"})
+            if (const auto it = set.find(key); it != set.end())
+                fail(it->second, "'" + it->first + "' only works with engine = godot");
         if (c.command.empty()) throw ConfigError("[run] needs a command");
         if (std::none_of(c.command.begin(), c.command.end(), [](const std::string& w) {
                 return w.find("{fps}") != std::string::npos;
@@ -222,8 +230,12 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         if (!c.watch.empty() || !c.input.empty())
             throw ConfigError("[watch] and [input] only work with engine = godot");
     } else {
+        if (const auto it = set.find("command"); it != set.end())
+            fail(it->second, "'command' only works with engine = command");
         if (c.seconds <= 0) throw ConfigError("[run] needs seconds for engine = godot");
         for (const auto& [t, line] : boundaries) requireFrameBoundary(t, c.rates, line);
+        for (const auto& [t, line] : inputs)
+            if (t > c.seconds - 1e-6) fail(line, "the scenario is over by then");
         std::stable_sort(c.input.begin(), c.input.end(),
                          [](const InputEvent& a, const InputEvent& b) { return a.t < b.t; });
     }

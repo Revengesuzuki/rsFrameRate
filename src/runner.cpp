@@ -93,10 +93,13 @@ void runCommand(const Config& c, Recording& run) {
     else if (!bad.empty()) run.error = "bad rsfr line: " + bad;
 }
 
+long long seedOf(const Config& c, const Recording& run) {
+    return c.seed + (run.repeat < kOtherSeeds ? 0 : 1 + run.repeat - kOtherSeeds);
+}
+
 std::string probeSettings(const Config& c, const Recording& run) {
-    const long long seed = c.seed + (run.repeat < kOtherSeeds ? 0 : 1 + run.repeat - kOtherSeeds);
     std::string s = "{\"fps\":" + std::to_string(run.rate) + ",\"seconds\":" + exact(c.seconds) +
-                    ",\"seed\":" + std::to_string(seed) + ",\"scene\":" + jsonString(c.scene) +
+                    ",\"seed\":" + std::to_string(seedOf(c, run)) + ",\"scene\":" + jsonString(c.scene) +
                     ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
@@ -138,7 +141,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const std::vector<std::string> command = {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
-        (temp / "probe.gd").string()};
+        (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
 
     Tail tail;
     const auto r = runProcess(command, project, env, c.timeout,
@@ -156,6 +159,10 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             const std::string path = line.substr(b + 1);
             paths[line.substr(6, a - 6)] = path;
             run.scanned[path] = line.substr(a + 1, b - a - 1);
+        }
+        else if (line.starts_with("seed ")) {
+            const auto tab = line.find('\t');
+            run.seeds[line.substr(5, tab - 5)] = line.substr(tab + 1);
         }
         else if (std::string bad; !readLine(line, run, bad)) {
             error = bad;
@@ -191,14 +198,15 @@ Recording planned(int rate, int repeat) {
 void play(const Config& config, std::vector<Recording>& runs) {
     const TempDir temp;
     if (config.engine == Config::Godot) {
-        const fs::path project = config.dir / config.project;
+        fs::path project = (config.dir / config.project).lexically_normal();
+        if (!project.has_filename()) project = project.parent_path();
         if (!fs::exists(project / "project.godot"))
-            throw std::runtime_error("no project.godot in " + project.lexically_normal().string());
+            throw std::runtime_error("no project.godot in " + project.string());
         // Without the import cache Godot can't load most scenes. Creating it writes
         // into the project, so that is left to the user.
         if (!fs::exists(project / ".godot"))
-            throw std::runtime_error("the project was never imported; run: " + config.godot +
-                                     " --headless --path " + project.lexically_normal().string() + " --import");
+            throw std::runtime_error("the project was never imported; run: \"" + programPath(config.godot, config.dir) +
+                                     "\" --headless --path \"" + project.string() + "\" --import");
         std::ofstream(temp.path / "start.gd", std::ios::binary) << kGodotStart;
         std::ofstream(temp.path / "probe.gd", std::ios::binary) << kGodotProbe;
     }

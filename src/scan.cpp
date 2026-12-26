@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "compare.h"
+#include "judge.h"
+#include "report.h"
 #include "runner.h"
 #include "text.h"
 
@@ -74,14 +76,14 @@ std::string scan(Config config) {
     config.scan = true;
     config.watch.clear();
 
-    const auto runs = runAll(config);
+    auto runs = runAll(config);
     std::map<std::string, std::string> groups;
     for (const auto& run : runs) groups.insert(run.scanned.begin(), run.scanned.end());
     for (const auto& [path, group] : groups)
         if (path.ends_with(":rotation"))
             config.allow.try_emplace(path, parseAllowance("1% radians"));
 
-    const Report report = compareRuns(config, runs);
+    const Report report = judge(config, runs);
     if (!report.problems.empty()) throw std::runtime_error(report.problems.front());
 
     // One candidate per property. A vector is as bad as its worst component,
@@ -115,7 +117,8 @@ std::string scan(Config config) {
                       std::to_string(moved.size()) + " of them moved.\n";
     if (unreliable > 0)
         out += "# " + std::to_string(unreliable) +
-               " left out: they change from run to run, or don't exist at every rate.\n";
+               " left out: they change from run to run, depend on random numbers, or don't exist at every rate.\n";
+    for (const auto& line : seedNote(report)) out += "# " + line + "\n";
     if (moved.empty()) return out + "# Nothing to watch. Does the scenario need [input]?\n";
 
     out += "[watch]\n";

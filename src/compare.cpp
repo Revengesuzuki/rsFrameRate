@@ -295,6 +295,7 @@ std::optional<Finding> checkLength(const Config& config, const std::vector<Recor
         f.name = kRunLength;
         if (std::abs(a - b) > slack / rate + kSameMoment) {
             f.reason = "two runs at " + std::to_string(rate) + " FPS ended at " + word(a) + " and " + word(b) + " s";
+            f.runsDisagree = true;
             return f;
         }
         const double allowed = slack / std::min(rate, config.reference);
@@ -401,6 +402,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         if (const auto d = firstDeparture(series[1][i], rate, series[0][i], rate, allow, magnitude)) {
             f.reason = "two runs at " + std::to_string(rate) + " FPS already disagree at t=" +
                        word(d->t) + (d->ended ? "" : " (" + word(d->nearest) + " and " + word(d->value) + ")");
+            f.runsDisagree = true;
             return f;
         }
     }
@@ -414,6 +416,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow, magnitude);
         if (a.has_value() != b.has_value()) {
             f.reason = "only one of two runs at " + std::to_string(rate) + " FPS is different";
+            f.runsDisagree = true;
             return f;
         }
         if (a && (f.rate == 0 || a->t < f.at.t)) {
@@ -495,6 +498,10 @@ int Report::count(Finding::Verdict v) const {
                                           [v](const Finding& f) { return f.verdict == v; }));
 }
 
+bool Report::runsDisagree() const {
+    return std::any_of(findings.begin(), findings.end(), [](const Finding& f) { return f.runsDisagree; });
+}
+
 int Report::exitCode() const {
     if (count(Finding::Different) > 0) return 1;
     if (!problems.empty() || count(Finding::NotChecked) > 0 || count(Finding::Same) == 0) return 2;
@@ -543,7 +550,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
         if (f.onlyAtStart && f.verdict == Finding::Different) {
             Finding unknown;
             unknown.name = f.name;
-            unknown.reason = "it only changes in the first two frames, while the game starts";
+            unknown.reason = "it stands still after the first two frames, so only the start of the game is different";
             f = std::move(unknown);
         }
     if (auto f = checkLength(config, runs)) report.findings.push_back(std::move(*f));
@@ -560,6 +567,13 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
             report.findings.push_back(f);
         }
     }
+    std::set<std::string> changed;
+    for (const int rate : config.rates) {
+        const auto& other = find(runs, rate, 1)->seeds;
+        for (const auto& [generator, seed] : find(runs, rate, 0)->seeds)
+            if (const auto it = other.find(generator); it != other.end() && it->second != seed) changed.insert(generator);
+    }
+    report.newSeeds.assign(changed.begin(), changed.end());
     if (names.empty()) report.problems.push_back("the game reported no values");
 
     std::stable_sort(report.findings.begin(), report.findings.end(),

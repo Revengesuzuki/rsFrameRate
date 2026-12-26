@@ -100,6 +100,27 @@ std::string list(const std::vector<double>& v) {
 
 }  // namespace
 
+std::vector<std::string> seedNote(const Report& r) {
+    std::vector<std::string> out;
+    constexpr std::size_t kMost = 3;
+    if (!r.runsDisagree()) return out;
+    if (r.newSeeds.empty()) {
+        if (r.generators.empty()) return out;
+        out.push_back("Random numbers may be the reason why two runs disagree. A RandomNumberGenerator");
+        out.push_back("starts from a new seed in every run, unless the game sets one:");
+        for (std::size_t i = 0; i < r.generators.size() && i < kMost; ++i) out.push_back(r.generators[i]);
+        if (r.generators.size() > kMost) out.push_back("and " + std::to_string(r.generators.size() - kMost) + " more");
+        return out;
+    }
+    out.push_back("Random numbers are the likely reason why two runs disagree:");
+    for (std::size_t i = 0; i < r.newSeeds.size() && i < kMost; ++i)
+        out.push_back(r.newSeeds[i].empty() ? "The game picks a new seed in every run, most likely with randomize()."
+                                            : r.newSeeds[i] + " starts from a new seed in every run.");
+    if (r.newSeeds.size() > kMost) out.push_back("and " + std::to_string(r.newSeeds.size() - kMost) + " more");
+    out.push_back("With a fixed seed the runs can be compared.");
+    return out;
+}
+
 std::string asText(const Report& r) {
     std::string out;
     for (const auto& p : r.problems) out += "NOT CHECKED  " + p + "\n";
@@ -111,6 +132,7 @@ std::string asText(const Report& r) {
             case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + "\n"; break;
         }
     }
+    for (const auto& line : seedNote(r)) out += "    " + line + "\n";
     if (!r.findings.empty()) {
         out += "\n" + std::to_string(r.count(Finding::Different)) + " different, " +
                std::to_string(r.count(Finding::NotChecked)) + " not checked, " +
@@ -132,6 +154,11 @@ std::string asJson(const Report& r, const std::string& scenario) {
         out += (i ? "," : "") + std::to_string(r.rates[i]);
     out += "],\"seconds\":" + exact(r.seconds) + ",\"problems\":[";
     for (std::size_t i = 0; i < r.problems.size(); ++i) out += (i ? "," : "") + jsonString(r.problems[i]);
+    out += "],\"newSeeds\":[";
+    for (std::size_t i = 0; i < r.newSeeds.size(); ++i)
+        out += (i ? "," : "") + jsonString(r.newSeeds[i].empty() ? "global" : r.newSeeds[i]);
+    out += "],\"generators\":[";
+    for (std::size_t i = 0; i < r.generators.size(); ++i) out += (i ? "," : "") + jsonString(r.generators[i]);
     out += "],\"values\":[";
     for (std::size_t i = 0; i < r.findings.size(); ++i) {
         const auto& f = r.findings[i];
@@ -141,6 +168,7 @@ std::string asJson(const Report& r, const std::string& scenario) {
         if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {
             out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +
+                   ",\"value\":" + exact(f.at.value) + ",\"nearest\":" + exact(f.at.nearest) +
                    ",\"allowed\":" + exact(f.at.allowed) + ",\"stoppedReporting\":" +
                    (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
                    ",\"atEnd\":" + list(f.atEnd);
@@ -151,6 +179,7 @@ std::string asJson(const Report& r, const std::string& scenario) {
                         : f.growth == Growth::Once ? "\"one-time change\""
                                                    : "\"one-time change with delta\"") +
                        ",\"from\":" + exact(f.from) + ",\"offset\":" + exact(f.offset) +
+                       (f.growth == Growth::Late ? ",\"delay\":" + exact(f.delay) : "") +
                        (f.earlier.empty() ? "" : ",\"earlier\":" + jsonString(f.earlier));
             else if (f.growth != Growth::Unclear)
                 out += std::string(",\"growth\":") +

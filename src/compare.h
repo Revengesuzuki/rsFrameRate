@@ -42,6 +42,7 @@ struct Finding {
     std::string name;
     Verdict verdict = NotChecked;
     std::string reason;  // for NotChecked
+    bool runsDisagree = false;  // two runs at one rate, that is
     double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
     // For Different: the earliest departure over all rates.
@@ -66,9 +67,12 @@ struct Report {
     int reference = 0;
     double seconds = 0;  // game time covered by the reference run
     std::vector<Finding> findings;
+    std::vector<std::string> newSeeds;  // random generators with another seed in every run, "" is the global one
+    std::vector<std::string> generators;  // without such a proof, lines of the project that make one
     std::vector<std::string> problems;  // reasons why nothing could be compared
 
     int count(Finding::Verdict v) const;
+    bool runsDisagree() const;  // two runs at one rate, for any value
     // 0 all the same, 1 something differs, 2 something could not be checked
     int exitCode() const;
 };

@@ -7,6 +7,9 @@
 
 namespace rsfr {
 
+// Why two runs disagree, when random numbers are the likely reason. Otherwise nothing.
+std::vector<std::string> seedNote(const Report& report);
+
 std::string asText(const Report& report);
 std::string asJson(const Report& report, const std::string& scenario);
 
