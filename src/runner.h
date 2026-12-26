@@ -12,8 +12,8 @@ namespace rsfr {
 std::vector<Recording> runAll(const Config& config);
 
 // One more run for each of `rates` and the reference rate, at the faster of the two. Every
-// scene change counts as if it had come when it did at the slower one. Only for Godot.
-std::vector<Recording> runMovedScenes(const Config& config, const std::vector<Recording>& runs,
+// change of the scene or of the time scale comes when it did at the slower one. Only for Godot.
+std::vector<Recording> runMovedChanges(const Config& config, const std::vector<Recording>& runs,
                                       const std::vector<int>& rates);
 
 // Three more runs at the reference rate, each with another random seed. Only Godot

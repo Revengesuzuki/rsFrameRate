@@ -47,6 +47,9 @@ class Probe extends Node:
 	var changes := 0  # how often another scene began
 	var shift := 0  # frames that the scenario is ahead of the game, when cfg.scenes moves the changes
 	var written := 0.0
+	var base := 1.0  # Engine.time_scale before the scenario
+	var wanted := 1.0  # the Engine.time_scale that the game asked for last
+	var placed := 1.0  # the one that is set, see place_scale
 	var listening := false
 	var arrived := []  # nodes that came into the tree since the last frame
 
@@ -76,6 +79,9 @@ class Probe extends Node:
 		if not packed is PackedScene:
 			fail("can't load the scene '%s'" % path)
 			return
+		base = Engine.time_scale
+		wanted = base
+		placed = base
 		seed(int(cfg.seed))
 		# The way a game does it. Scripts can then use current_scene in _ready.
 		get_tree().change_scene_to_packed(packed)
@@ -96,8 +102,7 @@ class Probe extends Node:
 			return
 		# A new scene begins when a drawn frame is over. What counts is the last physics step
 		# before it, because the next one is the first that the scene sees.
-		var steps := float(Engine.physics_ticks_per_second)
-		var at := floorf(float(n) / fps * steps + 1e-4) / steps
+		var at := step_time(n)
 		out.store_line("scene " + JSON.stringify(at + float(shift) / fps, "", false, true))
 		if changes < cfg.scenes.size():
 			shift = roundi((float(cfg.scenes[changes]) - at) * fps)
@@ -108,6 +113,34 @@ class Probe extends Node:
 		changes += 1
 		# What the scene begins with. Only fast rates draw a frame before its first physics step.
 		node.ready.connect(write_line, CONNECT_ONE_SHOT)
+
+	# The end of the last physics step in the first `frames` frames.
+	func step_time(frames: int) -> float:
+		var steps := float(Engine.physics_ticks_per_second)
+		return floorf(float(frames) / fps * steps + 1e-4) / steps
+
+	# This is the last thing in a frame. Godot takes time_scale for a whole frame when it
+	# begins, so a change always waits until here. With cfg.scales it comes at the physics
+	# step where it came at the other rate, and not when the game asks for it.
+	func place_scale() -> void:
+		if not is_processing():
+			return
+		var at := step_time(n + shift)
+		if Engine.time_scale != placed:
+			if Engine.time_scale != wanted:  # some games ask for the same one in every frame
+				wanted = Engine.time_scale
+				out.store_line("scale %s %s %s" % [JSON.stringify(at, "", false, true),
+					JSON.stringify(float(n + shift) / fps, "", false, true), JSON.stringify(wanted, "", false, true)])
+		placed = wanted
+		if not cfg.scales.is_empty():
+			placed = base
+			for change in cfg.scales:
+				if at > change[0] - 1e-4:
+					placed = change[1]
+			if placed != wanted:
+				placed *= 1.0 + 1e-12  # so that the game can't ask for the same number unseen
+		if Engine.time_scale != placed:
+			Engine.time_scale = placed
 
 	# Godot takes time_scale for delta when the frame begins. No script runs at that
 	# moment: timers change it after the last _process, collisions before the first
@@ -328,6 +361,8 @@ class Probe extends Node:
 			set_process(false)
 			return
 		send_input()
+		# Timers and tweens come after every _process, and calls that wait come after those.
+		get_tree().create_timer(0.0, true, false, true).timeout.connect(func(): place_scale.call_deferred())
 		# The second run is slowed down. A value that reads the real clock then
 		# differs between the two runs instead of looking like a frame rate bug.
 		if cfg.delay > 0:

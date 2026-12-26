@@ -103,6 +103,9 @@ std::string probeSettings(const Config& c, const Recording& run) {
                     ",\"seed\":" + std::to_string(seedOf(c, run)) + ",\"scene\":" + jsonString(c.scene) +
                     ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"scenes\":[";
     for (std::size_t i = 0; i < run.sceneChanges.size(); ++i) s += (i ? "," : "") + exact(run.sceneChanges[i]);
+    s += "],\"scales\":[";
+    for (std::size_t i = 0; i < run.timeScales.size(); ++i)
+        s += std::string(i ? "," : "") + "[" + exact(run.timeScales[i].at) + "," + exact(run.timeScales[i].scale) + "]";
     s += "],\"like\":" + std::to_string(run.like) + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
@@ -127,6 +130,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const fs::path home = temp / (id + "-user");
     fs::create_directory(home);
     std::ofstream(settings, std::ios::binary) << probeSettings(c, run);
+    run.timeScales.clear();
     run.sceneChanges.clear();  // from here on what this run does
 
     // An empty user:// for every run: old save games can't change the result,
@@ -165,6 +169,11 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             run.scanned[path] = line.substr(a + 1, b - a - 1);
         }
         else if (line.starts_with("scene ")) run.sceneChanges.push_back(toNumber(line.substr(6)).value_or(0));
+        else if (line.starts_with("scale ")) {
+            const auto words = splitWords(line);
+            auto number = [&](std::size_t i) { return i < words.size() ? toNumber(words[i]).value_or(0) : 0; };
+            run.timeScales.push_back({number(1), number(2), number(3)});
+        }
         else if (line.starts_with("seed ")) {
             const auto tab = line.find('\t');
             run.seeds[line.substr(5, tab - 5)] = line.substr(tab + 1);
@@ -243,14 +252,18 @@ std::vector<Recording> runAll(const Config& config) {
     return runs;
 }
 
-std::vector<Recording> runMovedScenes(const Config& config, const std::vector<Recording>& runs,
+std::vector<Recording> runMovedChanges(const Config& config, const std::vector<Recording>& runs,
                                       const std::vector<int>& rates) {
     std::vector<Recording> moved;
     for (const int rate : rates) {
-        moved.push_back(planned(std::max(rate, config.reference), kMovedScenes));
+        moved.push_back(planned(std::max(rate, config.reference), kMovedChanges));
         moved.back().like = std::min(rate, config.reference);
-        for (const auto& run : runs)
-            if (run.repeat == 0 && run.rate == moved.back().like) moved.back().sceneChanges = run.sceneChanges;
+        const auto run = [&](int at) {
+            return *std::find_if(runs.begin(), runs.end(), [&](const Recording& r) { return r.repeat == 0 && r.rate == at; });
+        };
+        const Recording slow = run(moved.back().like);
+        moved.back().sceneChanges = slow.sceneChanges;
+        if (sameScales(slow, run(moved.back().rate))) moved.back().timeScales = slow.timeScales;
     }
     play(config, moved);
     return moved;

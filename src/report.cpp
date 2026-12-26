@@ -93,6 +93,41 @@ const char* verdictName(Finding::Verdict v) {
     return "not checked";
 }
 
+// The rates in `rates` at which one of `changes` came at another moment.
+std::vector<int> ratesOf(const std::vector<int>& rates, const std::vector<MovedChange>& changes) {
+    std::vector<int> out;
+    for (const int rate : rates)
+        if (std::any_of(changes.begin(), changes.end(), [&](const MovedChange& c) { return c.rate == rate; }))
+            out.push_back(rate);
+    return out;
+}
+
+std::string movedNote(const Report& r, const Finding& f) {
+    const bool scene = !ratesOf(f.moved, r.sceneChanges).empty(), scale = !ratesOf(f.moved, r.timeScales).empty();
+    if (scene && scale) return " (scene and time scale changes moved)";
+    return scene ? " (scene change moved)" : scale ? " (time scale change moved)" : "";
+}
+
+void addChanges(std::string& out, const char* what, const Report& r, const std::vector<MovedChange>& changes) {
+    for (const auto& c : changes)
+        out += "    At " + std::to_string(c.rate) + " FPS the " + what + " changed at " + word(c.at) + " s, at " +
+               std::to_string(r.reference) + " FPS at " + word(c.reference) + " s.\n";
+}
+
+std::string changeList(const std::vector<MovedChange>& changes) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < changes.size(); ++i)
+        out += std::string(i ? "," : "") + "{\"rate\":" + std::to_string(changes[i].rate) + ",\"time\":" +
+               exact(changes[i].at) + ",\"reference\":" + exact(changes[i].reference) + "}";
+    return out + "]";
+}
+
+std::string rateList(const std::vector<int>& rates) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < rates.size(); ++i) out += (i ? "," : "") + std::to_string(rates[i]);
+    return out + "]";
+}
+
 std::string list(const std::vector<double>& v) {
     std::string out = "[";
     for (std::size_t i = 0; i < v.size(); ++i) out += (i ? "," : "") + exact(v[i]);
@@ -138,16 +173,18 @@ std::string asText(const Report& r) {
         switch (f.verdict) {
             case Finding::Different: addDifferent(out, r, f); break;
             case Finding::NotChecked: out += "NOT CHECKED  " + f.name + ": " + f.reason + "\n"; break;
-            case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + (f.moved.empty() ? "" : " (scene change moved)") + "\n"; break;
+            case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
             case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + "\n"; break;
         }
     }
-    for (const auto& s : r.sceneChanges)
-        out += "    At " + std::to_string(s.rate) + " FPS the scene changed at " + word(s.at) + " s, at " +
-               std::to_string(r.reference) + " FPS at " + word(s.reference) + " s.\n";
+    addChanges(out, "scene", r, r.sceneChanges);
     if (!r.sceneChanges.empty())
         out += "    A new scene waits for the end of a drawn frame. When it comes at the same moment,\n"
                "    the marked values are the same.\n";
+    addChanges(out, "time scale", r, r.timeScales);
+    if (!r.timeScales.empty())
+        out += "    Godot takes Engine.time_scale when a drawn frame begins. When it changes at the same\n"
+               "    moment, the marked values are the same.\n";
     for (const auto& line : seedNote(r)) out += "    " + line + "\n";
     if (!r.findings.empty()) {
         out += "\n" + std::to_string(r.count(Finding::Different)) + " different, " +
@@ -173,11 +210,8 @@ std::string asJson(const Report& r, const std::string& scenario) {
     out += "],\"newSeeds\":[";
     for (std::size_t i = 0; i < r.newSeeds.size(); ++i)
         out += (i ? "," : "") + jsonString(r.newSeeds[i].empty() ? "global" : r.newSeeds[i]);
-    out += "],\"sceneChanges\":[";
-    for (std::size_t i = 0; i < r.sceneChanges.size(); ++i)
-        out += std::string(i ? "," : "") + "{\"rate\":" + std::to_string(r.sceneChanges[i].rate) + ",\"time\":" +
-               exact(r.sceneChanges[i].at) + ",\"reference\":" + exact(r.sceneChanges[i].reference) + "}";
-    out += "],\"clockSeeds\":[";
+    out += "],\"sceneChanges\":" + changeList(r.sceneChanges) + ",\"timeScaleChanges\":" + changeList(r.timeScales) +
+           ",\"clockSeeds\":[";
     for (std::size_t i = 0; i < r.clockSeeds.size(); ++i) out += (i ? "," : "") + jsonString(r.clockSeeds[i]);
     out += "],\"generators\":[";
     for (std::size_t i = 0; i < r.generators.size(); ++i) out += (i ? "," : "") + jsonString(r.generators[i]);
@@ -187,11 +221,10 @@ std::string asJson(const Report& r, const std::string& scenario) {
         out += std::string(i ? "," : "") + "\n{\"name\":" + jsonString(f.name) + ",\"verdict\":\"" +
                verdictName(f.verdict) + "\"";
         if (!f.reason.empty()) out += ",\"reason\":" + jsonString(f.reason);
-        if (!f.moved.empty()) {
-            out += ",\"sceneChangeMoved\":[";
-            for (std::size_t k = 0; k < f.moved.size(); ++k) out += (k ? "," : "") + std::to_string(f.moved[k]);
-            out += "]";
-        }
+        if (const auto rates = ratesOf(f.moved, r.sceneChanges); !rates.empty())
+            out += ",\"sceneChangeMoved\":" + rateList(rates);
+        if (const auto rates = ratesOf(f.moved, r.timeScales); !rates.empty())
+            out += ",\"timeScaleMoved\":" + rateList(rates);
         if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {
             out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +

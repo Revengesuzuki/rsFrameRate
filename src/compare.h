@@ -43,7 +43,7 @@ struct Finding {
     Verdict verdict = NotChecked;
     std::string reason;  // for NotChecked
     bool runsDisagree = false;  // two runs at one rate, that is
-    std::vector<int> moved;  // for Same: rates that only agree when scenes change at the same moment
+    std::vector<int> moved;  // for Same: rates that only agree when the scene or the time scale changes at the same moment
     double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
     // For Different: the earliest departure over all rates.
@@ -63,8 +63,9 @@ struct Finding {
     std::string earlier;  // for both: the first value that was different before it
 };
 
-// A scene change that came at another moment than at the reference rate.
-struct SceneChange {
+// A change of the scene or of the time scale that came at another moment than at the
+// reference rate.
+struct MovedChange {
     int rate = 0;
     double at = 0, reference = 0;
 };
@@ -74,7 +75,8 @@ struct Report {
     int reference = 0;
     double seconds = 0;  // game time covered by the reference run
     std::vector<Finding> findings;
-    std::vector<SceneChange> sceneChanges;  // the first one at each rate, if a finding depends on it
+    std::vector<MovedChange> sceneChanges;  // the first one at each rate, if a finding depends on it
+    std::vector<MovedChange> timeScales;    // the same for Engine.time_scale
     std::vector<std::string> newSeeds;  // random generators with another seed in every run, "" is the global one
     std::vector<std::string> clockSeeds;  // without such a proof, lines of the project that take a seed from the clock
     std::vector<std::string> generators;  // the same for lines that make one
@@ -86,11 +88,12 @@ struct Report {
     int exitCode() const;
 };
 
-// Rates at which a scene change comes at another moment than at the reference rate.
-std::vector<int> movedScenes(const Config& config, const std::vector<Recording>& runs);
+// Rates at which a change of the scene or of the time scale comes at another moment than at
+// the reference rate.
+std::vector<int> movedChanges(const Config& config, const std::vector<Recording>& runs);
 
 // `runs` holds two repeats per rate, and may hold runs with other random seeds and runs with
-// moved scene changes.
+// moved changes of the scene or of the time scale.
 Report compareRuns(const Config& config, const std::vector<Recording>& runs);
 
 }  // namespace rsfr

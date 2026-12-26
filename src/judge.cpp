@@ -91,8 +91,8 @@ Lines randomLines(const fs::path& project) {
 Report judge(const Config& config, std::vector<Recording>& runs) {
     Report report = compareRuns(config, runs);
     if (config.engine != Config::Godot) return report;
-    if (const auto rates = movedScenes(config, runs); report.count(Finding::Different) > 0 && !rates.empty()) {
-        for (auto& r : runMovedScenes(config, runs, rates)) runs.push_back(std::move(r));
+    if (const auto rates = movedChanges(config, runs); report.count(Finding::Different) > 0 && !rates.empty()) {
+        for (auto& r : runMovedChanges(config, runs, rates)) runs.push_back(std::move(r));
         report = compareRuns(config, runs);
     }
     if (report.count(Finding::Different) > 0) {

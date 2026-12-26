@@ -388,24 +388,61 @@ void dropLastMoments(Series& s, const std::vector<double>& sceneEnds, double sla
     if (!kept.empty()) s = std::move(kept);
 }
 
+// Did the time scale change at another moment? Only for changes that both runs have, if they
+// are the same ones.
+bool scaleMoved(const Recording& a, const Recording& b) {
+    if (!sameScales(a, b)) return false;
+    if (a.timeScales.size() != b.timeScales.size()) return true;
+    return !std::equal(a.timeScales.begin(), a.timeScales.end(), b.timeScales.begin(),
+                       [](const TimeScale& x, const TimeScale& y) { return std::abs(x.at - y.at) <= kSameMoment; });
+}
+
+// Did the game ask for the time scales that it was given? Each frame rate finds out at the
+// end of its own frame, so the moments may be one frame of each apart, and no more. Slow
+// motion that lasts for a number of drawn frames is further off.
+bool askedForScales(const Recording& moved, const Recording& slow, double until) {
+    const double frames = 1.0 / moved.rate + 1.0 / slow.rate;
+    const auto &a = moved.timeScales, &b = slow.timeScales;
+    const std::size_t both = std::min(a.size(), b.size());
+    for (std::size_t i = 0; i < both; ++i)
+        if (std::abs(a[i].t - b[i].t) > frames + kSameMoment) return false;
+    // One of them may be over before it asks for the last one.
+    return sameScales(moved, slow) && (a.size() == b.size() || (a.size() > both ? a : b)[both].t > until - frames);
+}
+
+// Does a time scale last for the same number of drawn frames in both runs? Then the game
+// counts frames, even if it is only one.
+bool countsFrames(const Recording& a, const Recording& b) {
+    const auto frames = [](const Recording& r, std::size_t i) { return std::lround((r.timeScales[i].t - r.timeScales[i - 1].t) * r.rate); };
+    for (std::size_t i = 1; i < std::min(a.timeScales.size(), b.timeScales.size()); ++i)
+        if (frames(a, i) == frames(b, i)) return true;
+    return false;
+}
+
 // A game that calls reload_current_scene() gets the new scene when the drawn frame is over.
 // At 30 FPS that can be a physics step later than at 60, and a player who holds a key ends up
 // one step behind. That is the case when nothing is left of the difference as soon as the
 // scenes of the faster run change at the moments of the slower one. A change that comes later
 // than the allowed frames is not only waiting for a frame.
-bool explainedByScenes(const std::string& name, const Config& config, const std::vector<Recording>& runs,
+//
+// Engine.time_scale is the same: Godot reads it when a drawn frame begins, and at 30 FPS one
+// more physics step may run at the old speed.
+bool explainedByMoves(const std::string& name, const Config& config, const std::vector<Recording>& runs,
                        int rate, const std::vector<Series> (&series)[2], std::size_t i, std::size_t ref,
                        double until, double magnitude) {
     const Allowance& allow = config.allowanceFor(name);
     const double slack = allow.frames / std::min(rate, config.reference) + kSameMoment;
     const int fast = std::max(rate, config.reference), slow = std::min(rate, config.reference);
     const auto moved = std::find_if(runs.begin(), runs.end(), [&](const Recording& r) {
-        return r.repeat == kMovedScenes && r.rate == fast && r.like == slow && r.error.empty();
+        return r.repeat == kMovedChanges && r.rate == fast && r.like == slow && r.error.empty();
     });
     if (moved == runs.end()) return false;
-    const auto& there = find(runs, slow, 0)->sceneChanges;
-    if (!sameUntil(there, find(runs, fast, 0)->sceneChanges, slack)) return false;
+    const Recording &slower = *find(runs, slow, 0), &faster = *find(runs, fast, 0);
+    const auto& there = slower.sceneChanges;
+    if (!sameUntil(there, faster.sceneChanges, slack)) return false;
     if (moved->sceneChanges.size() != there.size() || !sameUntil(there, moved->sceneChanges, slack)) return false;
+    if (sameScales(slower, faster) && (countsFrames(slower, faster) || !askedForScales(*moved, slower, until)))
+        return false;
     const auto it = moved->values.find(name);
     if (it == moved->values.end()) return false;
     Series again = it->second;
@@ -478,7 +515,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
             f.runsDisagree = true;
             return f;
         }
-        if (a && explainedByScenes(name, config, runs, rate, series, i, ref, until, magnitude)) {
+        if (a && explainedByMoves(name, config, runs, rate, series, i, ref, until, magnitude)) {
             f.moved.push_back(rate);
             continue;
         }
@@ -574,12 +611,12 @@ int Report::exitCode() const {
     return 0;
 }
 
-std::vector<int> movedScenes(const Config& config, const std::vector<Recording>& runs) {
+std::vector<int> movedChanges(const Config& config, const std::vector<Recording>& runs) {
     std::vector<int> rates;
     const Recording* ref = find(runs, config.reference, 0);
     for (const int rate : config.rates) {
         const Recording* run = find(runs, rate, 0);
-        if (ref && run && !sameUntil(run->sceneChanges, ref->sceneChanges, kSameMoment)) rates.push_back(rate);
+        if (ref && run && (!sameUntil(run->sceneChanges, ref->sceneChanges, kSameMoment) || scaleMoved(*run, *ref))) rates.push_back(rate);
     }
     return rates;
 }
@@ -648,10 +685,17 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
                 return std::find(f.moved.begin(), f.moved.end(), rate) != f.moved.end();
             }))
             continue;
-        const auto &there = find(runs, rate, 0)->sceneChanges, &here = find(runs, config.reference, 0)->sceneChanges;
+        const Recording &run = *find(runs, rate, 0), &ref = *find(runs, config.reference, 0);
+        const auto &there = run.sceneChanges, &here = ref.sceneChanges;
         for (std::size_t i = 0; i < std::min(here.size(), there.size()); ++i)
             if (std::abs(there[i] - here[i]) > kSameMoment) {
                 report.sceneChanges.push_back({rate, there[i], here[i]});
+                break;
+            }
+        if (!scaleMoved(run, ref)) continue;
+        for (std::size_t i = 0; i < std::min(run.timeScales.size(), ref.timeScales.size()); ++i)
+            if (std::abs(run.timeScales[i].at - ref.timeScales[i].at) > kSameMoment) {
+                report.timeScales.push_back({rate, run.timeScales[i].at, ref.timeScales[i].at});
                 break;
             }
     }

@@ -14,19 +14,27 @@ struct Sample {
 };
 using Series = std::vector<Sample>;
 
-constexpr int kMovedScenes = 2;
+// A change of Engine.time_scale.
+struct TimeScale {
+    double at = 0;    // the last physics step before it was over then
+    double t = 0;     // the first drawn frame with it began then
+    double scale = 1;
+};
+
+constexpr int kMovedChanges = 2;
 constexpr int kOtherSeeds = 3;
 
 // Everything one run of the game printed.
 struct Recording {
     int rate = 0;
-    int repeat = 0;  // 0 and 1, or kMovedScenes, or from kOtherSeeds on a run with another random seed
-    int like = 0;    // for kMovedScenes: the slower rate whose scene changes this run takes over
+    int repeat = 0;  // 0 and 1, or kMovedChanges, or from kOtherSeeds on a run with another random seed
+    int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
     Series frames;      // the frame counter, used to prove the rate
     std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
     std::vector<double> sceneChanges;  // when another scene or the same one again began
+    std::vector<TimeScale> timeScales;  // what the game asked for
     std::string error;  // set when the run can't be used
 
     double lastTime() const { return frames.empty() ? 0 : frames.back().t; }
@@ -43,6 +51,10 @@ bool readLine(std::string_view line, Recording& into, std::string& error);
 
 // Does the frame counter advance at the rate we asked for?
 bool ranAtRate(const Recording& run, std::string& why);
+
+// Did the game ask for the same time scales, one by one? A tween asks for other ones at every
+// rate. One run may go on longer than the other.
+bool sameScales(const Recording& a, const Recording& b);
 
 // Linear interpolation, clamped at both ends. The series must not be empty.
 double valueAt(const Series& s, double t);

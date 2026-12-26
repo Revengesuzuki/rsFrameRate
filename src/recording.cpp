@@ -93,6 +93,12 @@ bool ranAtRate(const Recording& run, std::string& why) {
     return true;
 }
 
+bool sameScales(const Recording& a, const Recording& b) {
+    for (std::size_t i = 0; i < std::min(a.timeScales.size(), b.timeScales.size()); ++i)
+        if (std::abs(a.timeScales[i].scale - b.timeScales[i].scale) > 1e-9) return false;
+    return true;
+}
+
 double valueAt(const Series& s, double t) {
     const auto it = std::lower_bound(s.begin(), s.end(), t,
                                      [](const Sample& x, double when) { return x.t < when; });
