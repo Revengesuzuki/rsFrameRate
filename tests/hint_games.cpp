@@ -20,7 +20,8 @@ namespace {
 
 // Names from the JSON report. A mistake can have two right hints, and "" is no hint.
 const std::string kWithRate = "with rate", kAgainst = "against rate", kShrinks = "shrinks with frame time",
-                  kWaits = "waits for frames", kLate = "one late event", kOnce = "one-time change", kOnceDelta = "one-time change with delta";
+                  kWaits = "waits for frames", kLate = "one late event", kOnce = "one-time change", kOnceDelta = "one-time change with delta",
+                  kWithin = "within a frame";
 
 struct Mistake {
     std::string name, from, to, watch;
@@ -81,7 +82,7 @@ func _process(delta: float) -> void:
       {"coin only seen in drawn frames", "\tcollect()\n", "", "coins", {kOnce}},
       {"stun that ends with a timer", "\tvy = -400.0\n",
        "\tvy = -400.0\n\tstunned = true\n\tvx = 0.0\n\tawait get_tree().create_timer(0.24).timeout\n\tstunned = false\n", "x",
-       {kLate}, "x = 1 0 frames\n"}}},
+       {kLate, kWithin}, "x = 1 0 frames\n"}}},
 
     {"shooter", "1/2 = press fire\n5/2 = release fire\n1/2 = mouse 300 0 over 2\n", R"(extends Node2D
 var shots := 0
@@ -150,7 +151,7 @@ func _process(delta: float) -> void:
       {"engine in drawn frames", "\tdrive(delta)\n\tfuel", "\tfuel", "way", {kShrinks, ""}, "way = 0.2% 0 frames\n"},
       {"brake per drawn frame", "\tpass\n", "\tspeed *= 0.99\n", "speed", {kWithRate, ""}},
       {"boost times delta", "way += 60.0", "way += 3600.0 * get_process_delta_time()", "way", {kOnceDelta}},
-      {"gear after a timer", "way += 60.0", "await get_tree().create_timer(0.21).timeout\n\tway += 60.0", "way", {kLate, ""}, "way = 1% 0 frames\n"}}},
+      {"gear after a timer", "way += 60.0", "await get_tree().create_timer(0.21).timeout\n\tway += 60.0", "way", {kLate, kWithin, ""}, "way = 1% 0 frames\n"}}},
 
     {"farm", "1/2 = press fire\n2/3 = release fire\n", R"(extends Node2D
 var hunger := 0.0
@@ -259,7 +260,7 @@ func _process(delta: float) -> void:
       {"jump in drawn frames", "\tfly(delta)\n\tif lives", "\tif lives", "height", {kShrinks, ""}},
       {"gem only seen in drawn frames", "\tgem()\n", "", "gems", {kOnce}},
       {"stumble stops for a timer", "\tlives = 2\n", "\tlives = 2\n\tspeed = 0.0\n\tawait get_tree().create_timer(0.31).timeout\n\tspeed = 180.0\n",
-       "way", {kLate}, "way = 1 0 frames\n"},
+       "way", {kLate, kWithin}, "way = 1 0 frames\n"},
       {"stumble throws back times delta", "\tlives = 2\n", "\tlives = 2\n\tway -= 2400.0 * get_process_delta_time()\n", "way", {kOnceDelta}},
       {"shield per drawn frame after the stumble", "\tpass\n", "\tif lives < 3: shield -= 0.02\n", "shield", {kWithRate}}}},
 

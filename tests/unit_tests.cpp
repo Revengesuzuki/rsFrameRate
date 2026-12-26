@@ -195,7 +195,7 @@ void testMissedPeaks() {
 
     // Smoothing by a fixed factor does not count as a coarse calculation.
     const auto lerp = compareRuns(c, play(c, [](double, double, double v) { return v + (1 - v) * 0.1; }));
-    CHECK(lerp.findings.at(0).growth == Growth::Unclear);
+    CHECK(lerp.findings.at(0).growth == Growth::WithRate && lerp.findings.at(0).inFrames);
 
     // Rounding errors of x = 50 reach a y that hardly moves.
     auto far = play(c, [](double t, double, double) { return 50 + t; });
@@ -252,6 +252,40 @@ void testOneLateEvent() {
     // A number that is set once, a bit lower at 30 FPS. It jumps and has no speed.
     const auto spawned = only([](double t, int rate) { return t < 1 ? 0.0 : rate == 30 ? 470.0 : 477.0; });
     CHECK(spawned.growth == Growth::Once);
+
+    // A lift goes up by 2 in every drawn frame until it is there. At 240 FPS that is over after
+    // 0.19 s, too soon to see that its speed follows the rate.
+    const auto lift = [](double step, double perSecond) {
+        return compareRuns(basic(), play(basic(), [=](double t, double dt, double) {
+            const double frames = std::max(0.0, std::round((t - 0.5) / dt));
+            return std::min(90.0, frames * (step + perSecond * dt));
+        }, 3));
+    };
+    const auto ride = lift(2, 0);
+    CHECK(ride.findings.at(0).growth == Growth::WithRate && has(asText(ride), "does the same at every rate for 45 drawn frames"));
+    CHECK(std::abs(ride.findings.at(0).from - 0.5) < 0.02 && ride.findings.at(0).to < 0.72);
+    CHECK(lift(1, 60).findings.at(0).growth != Growth::Late);
+    CHECK(lift(0, 120).exitCode() == 0);
+
+    // A door closes by a fixed factor per frame, and at 1.5 s it opens again at every rate.
+    const auto door = compareRuns(basic(), play(basic(), [](double t, double, double v) {
+        return t < 0.5 ? v : v + ((t < 1.5 ? 100 : 0) - v) * 0.05;
+    }, 3));
+    CHECK(door.findings.at(0).inFrames && door.findings.at(0).frames >= 30);
+
+    // The allowance is smaller than what the value does in one physics step.
+    const auto strict = basic("[allow]\nv = 1 0 frames\n");
+    const auto tight = compareRuns(strict, play(strict, [](double t, double, double) { return 3 * steps(t); }));
+    CHECK(tight.exitCode() == 1 && tight.findings.at(0).growth == Growth::WithinFrame);
+    CHECK(has(asJson(tight, "x"), "\"growth\":\"within a frame\""));
+    CHECK(has(asText(tight), "With 1 frame allowed nothing would be different"));
+    // Behind that, 30 FPS loses four steps at 1 s.
+    const auto dropped = compareRuns(strict, play(strict, [](double t, double dt, double) {
+        return 3 * (steps(t) - (dt > 0.02 && steps(t) > 60 ? 4 : 0));
+    }));
+    CHECK(has(asText(dropped), "it is 12 lower at 30 FPS") && dropped.findings.at(0).rate != 30 && dropped.findings.at(0).earlier.empty());
+    const auto off = compareRuns(strict, play(strict, [](double t, double dt, double) { return (dt > 0.02 ? 3.3 : 3) * steps(t); }));
+    CHECK(off.findings.at(0).growth != Growth::WithinFrame);
 
     // A right part next to a fixed step per frame, also when both are counted in whole numbers.
     const auto part = compareRuns(basic(), play(basic(), [](double, double dt, double v) { return v + 3 * dt + 0.05; }));
@@ -515,6 +549,16 @@ void testRandomNumbers() {
     auto broken = deal(random, 0, 90, 90);
     broken.pop_back();
     CHECK(compareRuns(c, broken).exitCode() == 2);
+    // The deals explain one part of a position and not the other one.
+    auto vector = deal(random, 0, 90, 90);
+    for (auto& run : vector) {
+        run.values["p.x"] = run.values["v"];
+        for (const auto& s : run.values["v"]) run.values["p.y"].push_back({s.t, s.t * (run.rate == 30 ? 1.3 : 1.1)});
+        run.values.erase("v");
+    }
+    const auto half = compareRuns(c, vector);
+    CHECK(half.exitCode() == 2 && half.count(Finding::Same) == 1);
+    CHECK(has(asText(half), "NOT CHECKED  p.y: different, but p.x depends on random numbers"));
     // How many numbers the game took is only told when it is more at higher rates.
     auto drawn = random;
     for (auto& run : drawn) run.drawn = 10 + run.rate;

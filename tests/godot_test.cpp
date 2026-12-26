@@ -244,6 +244,19 @@ func _process(delta: float) -> void:
 		shake = randf_range(-5.0, 5.0)
 )";
 
+// Nothing here draws a number in every frame, but reading "damage" does.
+constexpr const char* kGetter = R"(extends Node2D
+var goal := 0.0
+var boss := 0.0
+var damage: float:
+	get: return 10.0 * randf_range(0.8, 1.2)
+
+func _physics_process(delta: float) -> void:
+	boss = move_toward(boss, goal, 200.0 * delta)
+	if Engine.get_physics_frames() % 30 == 0:
+		goal = randf_range(-100.0, 100.0)
+)";
+
 // Here the drawn frame itself is the mistake: each one may let an enemy in.
 constexpr const char* kChance = R"(extends Node2D
 var enemies := 0
@@ -512,6 +525,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "sometimes.tscn") << oneNode("sometimes.gd");
     std::ofstream(dir / "shake.gd") << kShake;
     std::ofstream(dir / "shake.tscn") << oneNode("shake.gd");
+    std::ofstream(dir / "getter.gd") << kGetter;
+    std::ofstream(dir / "getter.tscn") << oneNode("getter.gd");
     std::ofstream(dir / "chance.gd") << kChance;
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "dice.gd") << kDice;
@@ -644,6 +659,10 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "shake.tscn\n[watch]\nboss = .:boss\nshake = .:shake\nwalked = .:walked\n") == 2);
     CHECK(has("SAME         boss (random numbers dealt again)") && has("SAME         walked\n"));
     CHECK(has("NOT CHECKED  shake: it depends on random numbers") && has("some are drawn in every drawn frame"));
+    CHECK(output.find("getter") == std::string::npos);
+    scenario(scene + "getter.tscn\n[watch]\nboss = .:boss\ndamage = .:damage\n");
+    CHECK(has("SAME         boss (random numbers dealt again)") && has("Reading damage takes random numbers"));
+    CHECK(output.find("camera shake") == std::string::npos && output.find("Reading boss") == std::string::npos);
     CHECK(scenario(scene + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
     CHECK(output.find("dealt again") == std::string::npos);
 
