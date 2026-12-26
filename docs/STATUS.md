@@ -1,6 +1,8 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.7 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.7 is released, in the private repository. The
+hints on main are newer: unit, end-to-end and Godot 4.8 tests passed on Linux with GCC 13, and
+the first two also under the sanitizers. Windows, macOS and other Godot versions were not tried.
 
 ## Done
 
@@ -131,6 +133,40 @@ only loaded once, to see that Godot can read them.
   games themselves can be corrected, and each correction is written down.
 - **Good enough,** in the last four games: at least 9 of 10 hints are right, at least 8 of 10
   mistakes of a kind that has a hint get one, and nothing is found in the games without a mistake.
+
+What came out:
+
+| | First four games, 0.2.7 | First four, after the changes | Last four, played once |
+|---|---|---|---|
+| Mistakes | 26 | 26 | 27 |
+| Right hint | 12 | 23 | 19 |
+| Wrong hint | 1 | 0 | 2 |
+| No hint, and the report has a sentence for it | 7 | 1 | 2 |
+| No hint, and that is fine | 2 | 2 | 3 |
+| Not found | 4 | 0 | 1 |
+
+- Nothing was found in the games without a mistake.
+- **Hints:** 19 of 21 in the last four games, so the goal of 9 in 10 is just reached. 21 is not many.
+- **Kinds that have a hint:** without the mistakes for which no hint is fine too, 17 are left of
+  the 26 that were found. 15 of them got a right hint, 2 got none and none got a wrong one.
+- **The wrong ones** are both about a ball that bounces between two walls and loses a little at
+  each wall. The report says that one thing went another way. It was several, one at each wall.
+- **No hint:** a figure that stops for a timer and then goes on, in both halves, and a lift that
+  moves by a fixed step per drawn frame until it is at the top. The lift moves for less time at
+  high rates, so three stretches in a row with the same proportion never come.
+- **Not found:** a gem that should only be missed at 30 FPS lies where that rate sees it too.
+  That is a mistake in the game, not in the tool.
+- **Corrections in the games** before the last four were played: the program did not import the
+  project first, so the very first start played nothing. The target of the shooter, the lift, the
+  stun and the engine were moved or got a smaller allowance, because the mistake was smaller than
+  what is allowed or hit by chance. Two lists of right hints got longer by the new hint for waits, and
+  delta time applied twice next to a right part may be called shrinking, because the numbers are the
+  same. The gear that comes late may have no hint, because the value catches up. The same
+  corrections went into the last four games without playing them. The SHA-256 of the file is now
+  `b95358b7ea4cb82bc1bbedff7e337f34d01a8b7f58030a3761d737ef8856533f`.
+- To play them: `cmake --build build --target hint_games`, then
+  `GODOT=/path/to/godot build/hint_games build/rsframerate`. It takes less than 20 minutes, and
+  exit code 1 is expected.
 
 ### Sixth group
 
@@ -506,6 +542,11 @@ time in physics code, and a fixed step in every frame.
   and no change may be further away than the allowed frames.
 - Setting a seed with `seed()` is not looked for in the source. The probe sees when the
   global random numbers don't follow from its own seed.
+- The hint for waits needs one wait that explains the steps at every rate: at least four equal
+  steps, no step in every frame, and each mean time between them no more than one frame longer.
+- A value that is partly right only gets the hint for a fixed step per frame when its changes
+  lie on a line over the frame rate in three stretches in a row. For delta time that is applied
+  twice this is not possible, because a coarse calculation gives the same line.
 - A constant offset after one event gets a hint instead. The run has to be ahead or behind
   by the same time from one moment on, because the distance alone grows while a player
   speeds up. 1.25 frames of the slower rate is the limit for "a frame early or late".
@@ -565,10 +606,13 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. A few games that have slow motion of their own, with 0.2.7. The slow motion in the sixth
-   group was put in by a script.
-3. Hints: the last two groups had only nine scenarios with one. A collection of games with
-   known mistakes would show more than another random group.
+2. Games with slow motion of their own. The plan is above, nothing is measured yet. Use the
+   program from main, not 0.2.7, because the hints changed.
+3. Hints: a value that loses a little at several moments, such as a ball at each wall, is told as
+   one event. Look for that first, with a test that fails. The last four games are not new any
+   more, so another result needs new games.
+4. A private release 0.2.8 with the new hints, after 2 and 3. They are on main and in the
+   changelog under "Unreleased".
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
