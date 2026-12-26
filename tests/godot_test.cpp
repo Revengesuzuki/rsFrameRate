@@ -181,6 +181,25 @@ func _ready() -> void:
 	speed = rng.randf_range(50, 500)
 )";
 
+// The clock gives a new seed in every run, too. Written down in between or not.
+constexpr const char* kClock = R"(extends Node2D
+var speed := 0.0
+
+func _ready() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Time.get_ticks_usec()
+	speed = rng.randf_range(50, 500)
+	var now := hash(Time.get_ticks_usec())
+	rng.set_seed(now)
+
+func fixed(now: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = now
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+)";
+
 std::string oneNode(const std::string& script) {
     return "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://" + script +
            "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
@@ -190,6 +209,23 @@ std::string oneNode(const std::string& script) {
 // the restart, and the player ends up one step behind.
 constexpr const char* kRestart = R"(extends Node2D
 static var lives := 2
+var speed := 0.0
+
+func _physics_process(delta: float) -> void:
+	speed = 200.0 if Input.is_action_pressed("walk") else 0.0
+	position.x += speed * delta
+	if lives == 2 and position.x > 61.0:
+		lives = 1
+		get_tree().reload_current_scene()
+)";
+
+// The same with 120 physics steps a second. At 60 FPS the restart can't come at every step
+// then, so this one comes later there than at 144 and 240.
+constexpr const char* kRestartFast = R"(extends Node2D
+static var lives := 2
+
+func _ready() -> void:
+	Engine.physics_ticks_per_second = 120
 
 func _physics_process(delta: float) -> void:
 	if Input.is_action_pressed("walk"):
@@ -197,6 +233,52 @@ func _physics_process(delta: float) -> void:
 	if lives == 2 and position.x > 61.0:
 		lives = 1
 		get_tree().reload_current_scene()
+)";
+
+// The same restart, and next to it what must not hide behind it: a dash at the start of the
+// new level that is multiplied by the delta time of a drawn frame, and a speed per frame.
+// The mouse moves on over the restart.
+constexpr const char* kRestartBugs = R"(extends Node2D
+static var lives := 2
+var look := 0.0
+var dash := 0.0
+var spin := 0.0
+var fresh := true
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		look += event.relative.x
+
+func _process(delta: float) -> void:
+	if lives == 1:
+		if fresh:
+			dash += 600.0 * delta
+			fresh = false
+		if Input.is_action_pressed("walk"):
+			spin += 0.02
+
+func _physics_process(delta: float) -> void:
+	if Input.is_action_pressed("walk"):
+		position.x += 200.0 * delta
+	if lives == 2 and position.x > 61.0:
+		lives = 1
+		get_tree().reload_current_scene()
+)";
+
+// Here the restart itself depends on the frame rate.
+constexpr const char* kRestartFrames = R"(extends Node2D
+static var lives := 2
+var frames := 0
+
+func _process(_delta: float) -> void:
+	frames += 1
+	if lives == 2 and frames == 50:
+		lives = 1
+		get_tree().reload_current_scene()
+
+func _physics_process(delta: float) -> void:
+	if Input.is_action_pressed("walk"):
+		position.x += 200.0 * delta
 )";
 
 // A start screen that puts the next scene into the tree by hand and leaves.
@@ -314,6 +396,12 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
     std::ofstream(dir / "restart.gd") << kRestart;
     std::ofstream(dir / "restart.tscn") << oneNode("restart.gd");
+    std::ofstream(dir / "restart_fast.gd") << kRestartFast;
+    std::ofstream(dir / "restart_fast.tscn") << oneNode("restart_fast.gd");
+    std::ofstream(dir / "restart_bugs.gd") << kRestartBugs;
+    std::ofstream(dir / "restart_bugs.tscn") << oneNode("restart_bugs.gd");
+    std::ofstream(dir / "restart_frames.gd") << kRestartFrames;
+    std::ofstream(dir / "restart_frames.tscn") << oneNode("restart_frames.gd");
     std::ofstream(dir / "early.gd") << kEarly;
     std::ofstream(dir / "randomize.gd") << kRandomize;
     std::ofstream(dir / "randomize.tscn") << oneNode("randomize.gd");
@@ -323,6 +411,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "enemies" / "local.gd") << kLocal;
     std::ofstream(dir / "local.tscn") << oneNode("enemies/local.gd");
     std::ofstream(dir / "seeded.gd") << kSeeded;
+    std::ofstream(dir / "clock.gd") << kClock;
+    std::ofstream(dir / "clock.tscn") << oneNode("clock.gd");
     std::ofstream(dir / "splash.gd") << kSplash;
     std::ofstream(dir / "splash.tscn") << oneNode("splash.gd");
     std::ofstream(dir / "spawner.gd") << kSpawner;
@@ -437,14 +527,27 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "local.tscn\n[watch]\nenemy = .:position\n") == 2);
     CHECK(has("may be the reason") && has("res://enemies/local.gd:6\n"));
     CHECK(output.find("seeded.gd") == std::string::npos);
+    CHECK(output.find("clock.gd:14") == std::string::npos);
+    CHECK(scenario(scene + "clock.tscn\n[watch]\nenemy = .:position\n") == 2);
+    CHECK(has("The game takes a seed from the clock:\n    res://clock.gd:6\n    res://clock.gd:9\n"));
+    CHECK(output.find("randomize()") == std::string::npos);
     scenario(scene + "generator.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# .:rng starts from a new seed"));
 
-    // One event on another frame leaves a constant distance. That stays a finding.
-    CHECK(scenario(scene + "restart.tscn\n[watch]\nplayer = .:position\n[input]\n"
-                           "1/2 = press walk\n3/2 = release walk\n") == 1);
-    CHECK(has("DIFFERENT    player.x") && has("s on it is 3.33333 lower at 30 FPS"));
-    CHECK(has("moves that far in about 17 ms"));
+    // A restart waits for the end of the drawn frame. That alone is not a finding.
+    const std::string walk = "[input]\n1/2 = press walk\n3/2 = release walk\n";
+    CHECK(scenario(scene + "restart.tscn\n[watch]\nplayer = .:position\nspeed = .:speed\n" + walk) == 0);
+    CHECK(has("SAME         speed"));  // 0 before the first step, and only fast rates draw a frame there
+    CHECK(has("SAME         player.x") && has("At 30 FPS the scene changed at 0.833333 s, at 60 FPS at 0.816667 s"));
+    CHECK(scenario(scene + "restart_fast.tscn\n[watch]\nplayer = .:position\n[input]\n1/2 = press walk\n4/3 = release walk\n") == 0);
+    CHECK(has("SAME         player.x (scene change moved)") && has("At 240 FPS the scene changed at"));
+    CHECK(scenario(scene + "restart_bugs.tscn\n[watch]\nplayer = .:position\nlook = .:look\ndash = .:dash\n"
+                           "spin = .:spin\n" + walk + "1/2 = mouse 600 0 over 1\n") == 1);
+    CHECK(has("SAME         player.x") && has("SAME         look") && has("DIFFERENT    dash") && has("DIFFERENT    spin"));
+    CHECK(scenario(scene + "restart_frames.tscn\n[watch]\nplayer = .:position\n" + walk) == 1);
+    CHECK(has("DIFFERENT    player.x"));
+
+    // Without such a proof one event on another frame stays a finding.
     CHECK(scenario(scene + "attack.tscn\n[watch]\nhealth = .:health\n") == 1);
     CHECK(has("DIFFERENT    health") && has("From about 0.6 s on it is 10 lower at 30 FPS"));
     CHECK(scenario("[run]\nengine = godot\nseconds = 1\ntimeout = 5\njobs = 4\nscene = res://splash.tscn\n"

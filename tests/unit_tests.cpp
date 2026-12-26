@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -466,6 +467,96 @@ void testRandomNumbers() {
     CHECK(compareRuns(c, extra).exitCode() == 0 && compareRuns(c, extra).findings.size() == 1);
 }
 
+// A player walks from 0.5 to 1.5 s, and the level starts again on the way. At 30 FPS the new
+// one begins one physics step later.
+void testSceneChanges() {
+    const auto c = basic();
+    const double early = 49.0 / 60, late = 50.0 / 60;
+    auto walk = [](double restart, double speed = 200) {
+        return [=](double t, double, double) {
+            const double end = std::clamp(t, 0.5, 1.5);
+            return t <= restart ? 200 * (end - 0.5) : speed * std::max(0.0, end - restart);
+        };
+    };
+    auto game = [&](const Rule& slow, const Rule& others) {
+        auto runs = play(c, [&](double t, double dt, double v) { return (dt > 0.02 ? slow : others)(t, dt, v); });
+        for (auto& r : runs) r.sceneChanges = {r.rate == 30 ? late : early};
+        return runs;
+    };
+    auto withMoved = [&](std::vector<Recording> runs, const Rule& f, double at) {
+        Recording r = play(c, f)[2];
+        r.repeat = kMovedScenes;
+        r.like = 30;
+        r.sceneChanges = {at};
+        runs.push_back(r);
+        return runs;
+    };
+    const auto runs = game(walk(late), walk(early));
+    CHECK(runs[2].rate == c.reference && (movedScenes(c, runs) == std::vector<int>{30}));
+    CHECK(compareRuns(c, runs).exitCode() == 1);  // without the other run nobody knows
+    const auto same = compareRuns(c, withMoved(runs, walk(late), early));
+    CHECK(same.exitCode() == 0 && (same.findings.at(0).moved == std::vector<int>{30}));
+    CHECK(has(asText(same), "SAME         v (scene change moved)") &&
+          has(asText(same), "At 30 FPS the scene changed at 0.833333 s, at 60 FPS at 0.816667 s"));
+    CHECK(has(asJson(same, "x"), "\"sceneChanges\":[{\"rate\":30,") && has(asJson(same, "x"), "\"sceneChangeMoved\":[30]"));
+
+    // The player is also slower at 30 FPS after the restart.
+    CHECK(compareRuns(c, withMoved(game(walk(late, 180), walk(early)), walk(late), early)).exitCode() == 1);
+    // At 144 FPS something else is wrong.
+    auto other = withMoved(runs, walk(late), early);
+    for (auto& r : other)
+        if (r.rate == 144)
+            for (auto& s : r.values["v"]) s.v *= 1.1;
+    const auto both = compareRuns(c, other);
+    CHECK(both.exitCode() == 1 && both.findings.at(0).rate == 144 && both.findings.at(0).moved.empty());
+    CHECK(both.sceneChanges.empty());
+    // A restart that comes much later is a finding, even if the rest follows from it.
+    auto much = game(walk(1.2), walk(early));
+    for (auto& r : much) if (r.rate == 30) r.sceneChanges = {1.2};
+    CHECK(compareRuns(c, withMoved(much, walk(1.2), early)).exitCode() == 1);
+    // One step less, and at 30 FPS the player just misses the trap that ends the second try.
+    auto trap = [&](double restart, bool second) {
+        return [=](double t, double dt, double v) { return second && t > 1.6 ? 0.0 : walk(restart)(t, dt, v); };
+    };
+    auto missed = game(trap(late, false), trap(early, true));
+    for (auto& r : missed) if (r.rate != 30) r.sceneChanges.push_back(1.6);
+    CHECK((movedScenes(c, missed) == std::vector<int>{30}));
+    CHECK(compareRuns(c, withMoved(missed, trap(late, false), early)).exitCode() == 0);
+    auto caught = withMoved(missed, trap(late, false), early);
+    caught.back().sceneChanges.push_back(1.6);  // it is caught there too, so that isn't the reason
+    CHECK(compareRuns(c, caught).exitCode() == 1);
+
+    // At 144 FPS the restart comes a step earlier. That can only be moved in the faster run.
+    auto fast = play(c, [&](double t, double dt, double v) { return walk(dt > 0.01 ? late : early)(t, dt, v); });
+    for (auto& r : fast) r.sceneChanges = {r.rate <= 60 ? late : early};
+    CHECK((movedScenes(c, fast) == std::vector<int>{144, 240}) && compareRuns(c, fast).exitCode() == 1);
+    for (const std::size_t i : {4u, 6u}) {
+        Recording r = play(c, walk(late))[i];
+        r.repeat = kMovedScenes;
+        r.like = 60;
+        r.sceneChanges = {early};
+        fast.push_back(r);
+    }
+    CHECK(compareRuns(c, fast).exitCode() == 0);
+
+    // Something that happens in the last moment of a scene is only seen at fast rates.
+    auto last = play(c, [&](double t, double, double) { return t + (t >= 0.99 && t < 1 ? 5.0 : 0.0); });
+    CHECK(compareRuns(c, last).exitCode() == 1);
+    for (auto& r : last) r.sceneChanges = {1};
+    CHECK(compareRuns(c, last).findings.at(0).verdict == Finding::Same);
+    auto flash = play(c, [&](double t, double, double) { return t >= 0.99 && t < 1 ? 5.0 : 0.0; });
+    for (auto& r : flash) r.sceneChanges = {1};
+    CHECK(compareRuns(c, flash).findings.at(0).verdict == Finding::Same);  // it did move
+    auto before = play(c, [&](double t, double dt, double) { return t >= 0.5 && t < 1 ? (dt < 0.01 ? 5.0 : 1.0) : 0.0; });
+    for (auto& r : before) r.sceneChanges = {1};
+    CHECK(compareRuns(c, before).exitCode() == 1);
+
+    // The scene changes at one rate only.
+    auto once = withMoved(runs, walk(late), early);
+    for (auto& r : once) if (r.rate == 30) r.sceneChanges.clear();
+    CHECK(movedScenes(c, once).empty() && compareRuns(c, once).exitCode() == 1);
+}
+
 void testAngles() {
     const double pi = std::acos(-1.0);
     const Rule spin = [&](double t, double dt, double) {
@@ -505,6 +596,7 @@ int main() {
     testOneLateEvent();
     testUnreliableRuns();
     testRandomNumbers();
+    testSceneChanges();
     testAngles();
     testJson();
     if (failures == 0) std::puts("ok");
