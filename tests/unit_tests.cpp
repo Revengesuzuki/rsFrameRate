@@ -581,6 +581,14 @@ void testRandomNumbers() {
     CHECK(has(asText(n), "most likely with randomize()") && has(asText(n), "A:rng starts from a new seed"));
     CHECK(!has(asText(n), "B:rng") && has(asJson(n, "x"), "\"newSeeds\":[\"global\",\"A:rng\"]"));
 
+    // The same ones after the tool fixed the seeds.
+    auto fixedSeeds = n;
+    fixedSeeds.findings.at(0).verdict = Finding::Same;
+    fixedSeeds.findings.at(0).runsDisagree = false;
+    fixedSeeds.findings.at(0).seedsFixed = true;
+    CHECK(has(asText(fixedSeeds), "SAME         v (seeds fixed)") && has(asText(fixedSeeds), "So the tool gave them the same seeds"));
+    CHECK(has(asJson(fixedSeeds, "x"), "\"seedsFixed\":true") && !has(asText(n), "So the tool"));
+
     // A value that only turns up with another seed is not a finding.
     auto extra = play(c, [](double, double dt, double v) { return v + dt; });
     addSeeds(c, extra, [](int, double t) { return t; });

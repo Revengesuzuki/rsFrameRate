@@ -210,6 +210,45 @@ func _physics_process(delta: float) -> void:
 	position.x += speed * delta
 )";
 
+// Next to a new seed in every run there is a real mistake, and a value that follows the clock.
+constexpr const char* kUnlucky = R"(extends Node2D
+var speed := 0.0
+var spun := 0.0
+var waited := 0.0
+var began := Time.get_ticks_msec()
+
+func _ready() -> void:
+	randomize()
+	speed = randf_range(50, 500)
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+
+func _process(_delta: float) -> void:
+	spun += speed * 0.01
+	waited = (Time.get_ticks_msec() - began) * speed
+)";
+
+// It asks an autoload, and that one picks a seed before any scene is there. Its own method
+// with the same name must stay as it is.
+constexpr const char* kAsks = R"(extends Node2D
+var speed := 0.0
+
+func _ready() -> void:
+	speed = Early.fate + Early.randomize()
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+)";
+
+constexpr const char* kFate = R"(extends Node
+var rng := RandomNumberGenerator.new()
+var fate := rng.randf_range(50, 500)
+
+func randomize() -> float:
+	return 5.0
+)";
+
 // A generator of its own gets a new seed in every run even without randomize().
 constexpr const char* kGenerator = R"(extends Node2D
 var rng := RandomNumberGenerator.new()
@@ -542,6 +581,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "early.gd") << kEarly;
     std::ofstream(dir / "randomize.gd") << kRandomize;
     std::ofstream(dir / "randomize.tscn") << oneNode("randomize.gd");
+    std::ofstream(dir / "unlucky.gd") << kUnlucky;
+    std::ofstream(dir / "unlucky.tscn") << oneNode("unlucky.gd");
     std::ofstream(dir / "generator.gd") << kGenerator;
     std::ofstream(dir / "generator.tscn") << oneNode("generator.gd");
     fs::create_directories(dir / "enemies");
@@ -667,15 +708,18 @@ int main(int argc, char** argv) {
     CHECK(output.find("dealt again") == std::string::npos);
 
     // Why two runs disagree.
-    CHECK(scenario(scene + "randomize.tscn\n[watch]\nenemy = .:position\n") == 2);
-    CHECK(has("NOT CHECKED  enemy.x: two runs at ") && has("randomize()"));
-    CHECK(scenario(scene + "generator.tscn\n[watch]\nenemy = .:position\n") == 2);
-    CHECK(has(".:rng starts from a new seed in every run"));
+    const std::string enemy = "[watch]\nenemy = .:position\n";
+    CHECK(scenario(scene + "randomize.tscn\n" + enemy) == 0);
+    CHECK(has("SAME         enemy.x (seeds fixed)") && has("randomize()"));
+    CHECK(scenario(scene + "generator.tscn\n" + enemy) == 0);
+    CHECK(has("SAME         enemy.x (seeds fixed)") && has(".:rng starts from a new seed in every run"));
     CHECK(output.find("local.gd") == std::string::npos);
-    CHECK(scenario(scene + "local.tscn\n[watch]\nenemy = .:position\n") == 2);
-    CHECK(has("may be the reason") && has("res://enemies/local.gd:6\n"));
+    CHECK(scenario(scene + "local.tscn\n" + enemy) == 0);
+    CHECK(has("SAME         enemy.x (seeds fixed)") && has("res://enemies/local.gd:6\n"));
     CHECK(output.find("seeded.gd") == std::string::npos);
     CHECK(output.find("clock.gd:14") == std::string::npos);
+    CHECK(scenario(scene + "unlucky.tscn\n" + enemy + "spun = .:spun\nwaited = .:waited\n") == 1);
+    CHECK(has("SAME         enemy.x (seeds fixed)") && has("DIFFERENT    spun (seeds fixed)") && has("NOT CHECKED  waited: two runs at "));
     CHECK(scenario(scene + "clock.tscn\n[watch]\nenemy = .:position\n") == 2);
     CHECK(has("The game takes a seed from the clock:\n    res://clock.gd:6\n    res://clock.gd:9\n"));
     CHECK(output.find("randomize()") == std::string::npos);
@@ -685,6 +729,7 @@ int main(int argc, char** argv) {
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# So the game may look at the real clock to end it"));
     scenario(scene + "generator.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# .:rng starts from a new seed"));
+    CHECK(has("same at every rate.\nposition = .:position\n"));
 
     // A restart waits for the end of the drawn frame. That alone is not a finding.
     const std::string walk = "[input]\n1/2 = press walk\n3/2 = release walk\n";
@@ -722,6 +767,13 @@ int main(int argc, char** argv) {
     CHECK(scenario("[run]\nengine = godot\nseconds = 1\ntimeout = 5\njobs = 4\nscene = res://splash.tscn\n"
                    "[watch]\nplayer = .:position\n") == 2);
     CHECK(has("30 FPS: the scene left before its first frame"));
+    if (failures) std::puts(output.c_str());
+
+    // Seeds are fixed in autoloads too, and a method of the game with the same name is left alone.
+    std::ofstream(dir / "early.gd") << kFate;
+    std::ofstream(dir / "asks.gd") << kAsks;
+    std::ofstream(dir / "asks.tscn") << oneNode("asks.gd");
+    CHECK(scenario(scene + "asks.tscn\n" + enemy) == 0 && has("SAME         enemy.x (seeds fixed)"));
     if (failures) std::puts(output.c_str());
 
     fs::remove_all(dir);
