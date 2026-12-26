@@ -1,6 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.3 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.4 is released, in the private repository.
 Nothing on `main` is newer than the release.
 
 ## Done
@@ -12,6 +12,8 @@ Nothing on `main` is newer than the release.
   code never depends on what it finds.
 - `action.yml`, a composite action. It builds the tool, can download Godot and writes
   the report into the job summary.
+- When two runs of a Godot scenario disagree, the report says whether random numbers are
+  the likely reason (`src/judge.cpp`, `write_seeds` in the probe, `seedNote`).
 - Unit tests, end-to-end tests, and a Godot test that builds its own small project.
   The Godot test is skipped unless `GODOT` points to a Godot binary.
 - CI on Linux for every push. With `all_systems`, started by hand, it also runs on
@@ -24,13 +26,13 @@ Nothing on `main` is newer than the release.
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that except Godot 4.5 was repeated for 0.2.3.
+  that except Godot 4.5 was repeated for 0.2.4.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.3: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 37 on commit 423f61c.
-- The published 0.2.3 files, after downloading them again: the Linux program with the
-  Godot test and three Godot games, the Windows and macOS programs with the C++ example
-  (run 1 of `release.yml`). The Unreal game below was tried with 0.2.0.
+  0.2.4: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 38 on commit 5e9847f.
+- The published 0.2.4 files, after downloading them again: the Linux program with the
+  Godot test, the Windows and macOS programs with the C++ example (run 2 of
+  `release.yml`). The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
 ### Unreal
@@ -59,6 +61,43 @@ What came out:
 - A box in free fall: `SAME` at all four rates, both runs agree. A counter with a fixed
   step per frame: `DIFFERENT`. A driven car was `NOT CHECKED`, because the script
   outside often lets two frames pass, and the throttle then starts on another frame.
+
+### Random numbers as the reason
+
+Tried on 26 December 2026 with Godot 4.8. 223 Godot 4 games with a license came from 15
+searches on GitHub. 56 of them call `randomize()` or make a `RandomNumberGenerator`, and
+from the 100 that only use `randf()` and the like the first 50 were taken. Up to three
+scenes each, 3 seconds without input, at 30 and 60 FPS. The rule was set before the first
+run: the hint is right when the disagreement is gone after all seeds are fixed in a copy.
+
+| | With generators or `randomize()` | Without |
+|---|---|---|
+| Scenes | 111 | 113 |
+| Nothing to compare, or the project is broken | 11 | 14 |
+| All runs agree | 78 | 97 |
+| Disagree, "likely reason" | 16 | 0 |
+| Of those right | 16 | |
+| Disagree, lines of the source as a possible reason | 2 | 0 |
+| Of those right | 2 | |
+| Disagree, no hint | 4 | 2 |
+
+- The six without a hint are three games. One fills a real audio buffer, one
+  loads files on another thread, and one takes a seed from the clock itself. The hint for
+  the last one is missing.
+- The lines of the source were added because of the two scenes in the table. A generator in
+  a local or static variable can't be found from outside.
+- One scene of each of 106 of these projects, at all four rates, with 0.2.3 and with
+  0.2.4: no value became `DIFFERENT`. 61 values in six projects were `NOT CHECKED` and now
+  are not, for example the seed of a map that an autoload draws. Three went the other way,
+  in a game that calls `randomize()`.
+
+### Checking the code and the readme
+
+Done for 0.2.4, on 26 December 2026. Apart from the hint, the changelog of 0.2.4 lists
+what came out of it, and each point has a test that failed before. There are two
+exceptions. The delay in the JSON report got its test afterwards. The folder names on
+Windows are in the end-to-end test, which passes there, but the failure before was only
+read from the code.
 
 ### Fourth group
 
@@ -199,6 +238,16 @@ time in physics code, and a fixed step in every frame.
   many false alarms (animated bones, smoothed cameras, one or two frames of delay).
 - A value that never moves is reported as `NEVER MOVED`. If nothing moved, the exit
   code is 2.
+- The hint about random numbers never changes a verdict. The probe looks for the next two
+  random numbers among the first million that follow from its own seed. If they are not
+  there and the two runs differ in them, the game set another seed.
+- Without that proof only files with `RandomNumberGenerator.new()` and without `.seed =`
+  are named, and the text says "may".
+- The random seed is set in `_init` of the start script, before the autoloads exist, and
+  once more before the scene loads.
+- Settings that the chosen engine ignores are errors.
+- `src/windows.manifest` makes Windows take every path as UTF-8 (Windows 10 1903 or newer;
+  older versions ignore it).
 - Every rate runs twice. If the two runs disagree, the value is `NOT CHECKED`.
 - In Godot the second run waits 2 ms per frame. Values that read the real clock then
   differ between the two runs and don't pass for frame rate bugs.
@@ -263,7 +312,8 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Say in the report when `randomize()` is the likely reason for two runs that disagree.
+2. `scan` only sees nodes that are there in the first frame. Look at later ones too.
+3. A fifth group of projects with 0.2.4, with scenarios as in the fourth one.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
