@@ -97,15 +97,15 @@ Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
         for (auto& r : runOtherSeeds(config)) runs.push_back(std::move(r));
         report = compareRuns(config, runs);
         // Two deals, because one may just miss what the rate changes. The second one only when
-        // the first one explains something, and the other way only when something is left.
+        // the first one explains something, and the next way only when something is left.
         const auto count = [&](bool Finding::*what) {
             return std::count_if(report.findings.begin(), report.findings.end(), [&](const Finding& f) { return f.*what; });
         };
         const bool draws = std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat < 2 && r.drawn > 0; });
         if (draws || count(&Finding::random) > 0)
-            for (int deal = 0; deal < 4; ++deal) {
+            for (int deal = 0; deal < 6; ++deal) {
                 const auto before = count(&Finding::dealt);
-                if (deal == 2 && report.count(Finding::Different) == 0 && count(&Finding::random) == before) break;
+                if (deal > 0 && deal % 2 == 0 && report.count(Finding::Different) == 0 && count(&Finding::random) == before) break;
                 for (auto& r : runDealt(config, deal)) runs.push_back(std::move(r));
                 report = compareRuns(config, runs);
                 if (deal % 2 == 0 && count(&Finding::dealt) == before) ++deal;

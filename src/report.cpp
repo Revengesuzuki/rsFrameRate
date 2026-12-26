@@ -223,8 +223,8 @@ std::string asText(const Report& r) {
         out += "    Godot takes Engine.time_scale when a drawn frame begins. When it changes at the same\n"
                "    moment, the marked values are the same.\n";
     if (std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.dealt; }))
-        out += "    Another rate only changes which random numbers a marked value gets. When every step\n"
-               "    has the same ones at every rate, the marked values are the same.\n";
+        out += "    Another rate only changes which random numbers a marked value gets. With the\n"
+               "    same ones at every rate, the marked values are the same.\n";
     for (const auto& name : r.reads)
         out += "    Reading " + name + " takes random numbers, because its getter draws them. That shifts the\n"
                "    ones of the game, so leave it out of [watch].\n";

@@ -684,9 +684,9 @@ bool agreesWhenDealt(const std::string& name, const Config& config, const std::v
     return true;
 }
 
-// There are two ways to deal, and two deals of each. Both deals of one way have to agree.
+// There are three ways to deal, and two deals of each. Both deals of one way have to agree.
 bool explainedByOrder(const std::string& name, const Config& config, const std::vector<Recording>& runs, double until) {
-    for (const int first : {0, 2})
+    for (const int first : {0, 2, 4})
         if (agreesWhenDealt(name, config, runs, until, first) &&
             (!find(runs, config.reference, kDealt + first + 1) || agreesWhenDealt(name, config, runs, until, first + 1)))
             return true;

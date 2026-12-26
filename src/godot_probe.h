@@ -18,7 +18,7 @@ func _init() -> void:
 	seed(OS.get_cmdline_user_args()[3].to_int())
 	if OS.get_cmdline_user_args().size() < 5:
 		return
-	# The script that fixes the seeds has to be the first autoload. Only then can it load
+	# The script that changes the others has to be the first autoload. Only then can it load
 	# scripts that name the others, and none of them has started yet.
 	stop_warnings()
 	var others: Dictionary = {}
@@ -45,27 +45,93 @@ func _initialize() -> void:
 	var _nothing: Variant = probe.call("begin", self)
 )gd";
 
-// Every new seed that a script asks for comes from the global random numbers instead, and those
-// start from the same seed in every run. The scripts are only changed in memory.
-inline constexpr const char* kGodotSeeds = R"gd(extends Node
+// Changes the scripts of the game in memory, never on the disk. With "seeds" every new seed that a
+// script asks for comes from the global random numbers instead, and those start from the same seed in
+// every run. With a deal, every place in the source that draws a global random number gets numbers of
+// its own, for each object that comes there.
+inline constexpr const char* kGodotScripts = R"gd(extends Node
+
+# Holds the random numbers of each place and object.
+class Dealer extends RefCounted:
+	var deal := 0
+	var names := {}
+	var known := {}  # how many objects had the same place in the tree
+	var numbers := {}
+
+	# The same object has to get the same name at every rate. Numbers like the one in @Enemy@2
+	# depend on what else came into the tree.
+	func name_of(object: Object) -> String:
+		if object == null:
+			return ""
+		var id := object.get_instance_id()
+		if not names.has(id):
+			var place := ""
+			if object is Node and object.is_inside_tree():
+				place = RegEx.create_from_string("@\\d+").sub(str(object.get_path()), "", true)
+			known[place] = known.get(place, 0) + 1
+			names[id] = "%s %d" % [place, known[place]]
+		return names[id]
+
+	func of(object: Object, place: String) -> RandomNumberGenerator:
+		var key := [object.get_instance_id() if object != null else 0, place]
+		if not numbers.has(key):
+			var own := RandomNumberGenerator.new()
+			own.seed = hash([deal, name_of(object), place]) * 0x9E3779B97F4A7C1
+			numbers[key] = own
+		return numbers[key]
+
+	# For reduce(), and takes one number however long the array is.
+	func picker(object: Object, place: String) -> Callable:
+		var own := RandomNumberGenerator.new()
+		own.seed = of(object, place).randi()
+		var seen := [1]
+		return func(kept, other):
+			seen[0] += 1
+			return other if own.randi() % seen[0] == 0 else kept
+
+	func shuffle(object: Object, place: String, list: Array) -> void:
+		var own := RandomNumberGenerator.new()
+		own.seed = of(object, place).randi()
+		for i in range(list.size() - 1, 0, -1):
+			var j := own.randi() % (i + 1)
+			var other = list[i]
+			list[i] = list[j]
+			list[j] = other
 
 var kept := []  # or the project would load them again
 
 func _init() -> void:
+	var args := OS.get_cmdline_user_args()
 	var texts := {}
-	var own := false  # the project has a method called randomize
+	var defined := {}  # methods of the project that are called like one of Godot
+	var own := {}  # variables that hold a generator
 	for path in scripts("res://"):
 		texts[path] = FileAccess.get_file_as_string(path)
-		own = own or RegEx.create_from_string("func\\s+randomize\\b").search(texts[path]) != null
-	var changes := {"\\bRandomNumberGenerator\\s*\\.\\s*new\\s*\\(\\s*\\)":
-		"(str_to_var('Object(RandomNumberGenerator,\"seed\":%d)' % randi()) as RandomNumberGenerator)"}
-	if not own:
-		changes["\\.\\s*randomize\\s*\\(\\s*\\)"] = ".set_seed(randi())"
-		changes["\\brandomize\\s*\\(\\s*\\)"] = "pass"
+		for m in RegEx.create_from_string("func\\s+(rand\\w+|pick_random|shuffle)\\b").search_all(texts[path]):
+			defined[m.get_string(1)] = true
+		for m in RegEx.create_from_string("\\bvar\\s+(\\w+)\\s*:?\\s*=?\\s*RandomNumberGenerator\\b").search_all(texts[path]):
+			own[m.get_string(1)] = true
+	var changes := {}
+	if args[5] == "seeds":
+		changes["\\bRandomNumberGenerator\\s*\\.\\s*new\\s*\\(\\s*\\)"] = \
+			"(str_to_var('Object(RandomNumberGenerator,\"seed\":%d)' % randi()) as RandomNumberGenerator)"
+		if not defined.has("randomize"):
+			changes["\\.\\s*randomize\\s*\\(\\s*\\)"] = ".set_seed(randi())"
+			changes["\\brandomize\\s*\\(\\s*\\)"] = "pass"
+	var deal := args[6].to_int()
+	if deal > 0:
+		var dealer := Dealer.new()
+		dealer.deal = deal
+		Engine.set_meta("rsframerate", dealer)
+	var draw := RegEx.create_from_string("(?<![\\w.$%%])(?<!func )((?:\\w+\\.)*(?:%s)\\.)?" % ("|".join(own.keys()) if not own.is_empty() else "-") +
+		"(randf|randi|randf_range|randi_range|randfn)\\s*\\(" +
+		"|\\.\\s*(pick_random)\\s*\\(\\s*\\)|^(\\s*)([\\w.$]+)\\.(shuffle)\\s*\\(\\s*\\)")
 	for path in texts:
 		var text: String = texts[path]
 		for pattern in changes:
 			text = RegEx.create_from_string(pattern).sub(text, changes[pattern], true)
+		if deal > 0:
+			text = with_places(text, path, defined, draw)
 		if text == texts[path]:
 			continue
 		var script = load(path)
@@ -76,6 +142,35 @@ func _init() -> void:
 			script.source_code = texts[path]
 			script.reload(true)
 		kept.append(script)
+
+# The numbers are counted for each place, so that it doesn't matter what others draw in between.
+func with_places(text: String, path: String, defined: Dictionary, draw: RegEx) -> String:
+	var lines := text.split("\n")
+	var fixed := -1  # how far the static function is indented that this line is in
+	for i in lines.size():
+		var line := lines[i]
+		var bare := line.strip_edges()
+		var indent := line.length() - line.strip_edges(true, false).length()
+		if not bare.is_empty() and not bare.begins_with("#") and indent <= fixed:
+			fixed = -1
+		if bare.begins_with("static "):
+			fixed = indent
+		var found := draw.search_all(line)
+		found.reverse()
+		for m in found:
+			var place := "%s, '%s:%d:%d')" % ["null" if fixed >= 0 else "self", path.c_escape().replace("'", "\\'"), i, m.get_start()]
+			var dealer := "Engine.get_meta('rsframerate').call("
+			var other := ""
+			if not m.get_string(2).is_empty() and (not defined.has(m.get_string(2)) or not m.get_string(1).is_empty()):
+				other = "(" + dealer + "'of', " + place + " as RandomNumberGenerator)." + m.get_string(2) + "("
+			elif not m.get_string(3).is_empty() and not defined.has("pick_random"):
+				other = ".reduce(" + dealer + "'picker', " + place + ")"
+			elif not m.get_string(6).is_empty() and not defined.has("shuffle"):
+				other = m.get_string(4) + dealer + "'shuffle', " + place.trim_suffix(")") + ", " + m.get_string(5) + ")"
+			if not other.is_empty():
+				line = line.substr(0, m.get_start()) + other + line.substr(m.get_end())
+		lines[i] = line
+	return "\n".join(lines)
 
 # The Engine would keep them for too long. Godot 4.3 then crashes when it quits.
 func _ready() -> void:
@@ -136,6 +231,11 @@ class Probe extends Node:
 		Engine.physics_jitter_fix = 0.0
 		ticks = Engine.physics_ticks_per_second
 		Engine.physics_ticks_per_second = fps + 1
+
+	# Godot 4.3 crashes when it quits and the Engine still holds a script.
+	func _exit_tree() -> void:
+		if Engine.has_meta("rsframerate"):
+			Engine.remove_meta("rsframerate")
 
 	func fail(text: String) -> void:
 		out.store_line("error " + text)

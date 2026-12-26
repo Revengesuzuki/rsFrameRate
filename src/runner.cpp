@@ -151,7 +151,12 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
         (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
-    if (c.fixSeeds) command.push_back((temp / "seeds.gd").string());
+    const int places = std::max(0, run.repeat - kDealtByPlace + 1);
+    if (c.fixSeeds || places > 0) {
+        command.push_back((temp / "scripts.gd").string());
+        command.push_back(c.fixSeeds ? "seeds" : "no seeds");
+        command.push_back(std::to_string(places));
+    }
 
     Tail tail;
     const auto r = runProcess(command, project, env, c.timeout,
@@ -228,7 +233,7 @@ void play(const Config& config, std::vector<Recording>& runs) {
                                      "\" --headless --path \"" + project.string() + "\" --import");
         std::ofstream(temp.path / "start.gd", std::ios::binary) << kGodotStart;
         std::ofstream(temp.path / "probe.gd", std::ios::binary) << kGodotProbe;
-        std::ofstream(temp.path / "seeds.gd", std::ios::binary) << kGodotSeeds;
+        std::ofstream(temp.path / "scripts.gd", std::ios::binary) << kGodotScripts;
     }
 
     std::atomic<std::size_t> next{0};

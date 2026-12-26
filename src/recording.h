@@ -25,13 +25,15 @@ struct TimeScale {
 constexpr int kMovedChanges = 2;
 constexpr int kOtherSeeds = 3;
 constexpr int kDealt = 100;
+constexpr int kDealtByPlace = kDealt + 4;
 
 // Everything one run of the game printed.
 struct Recording {
     int rate = 0;
     // 0 and 1, or kMovedChanges, or from kOtherSeeds on a run with another random seed, or from
     // kDealt on one in which every step has random numbers of its own, the same at every rate.
-    // The first two of those go by the time, the other two by the order of what draws them.
+    // The first two of those go by the time, the next two by the order of what draws them. From
+    // kDealtByPlace on each place in the scripts has numbers of its own, for each object.
     int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
