@@ -176,6 +176,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             auto number = [&](std::size_t i) { return i < words.size() ? toNumber(words[i]).value_or(0) : 0; };
             run.timeScales.push_back({number(1), number(2), number(3)});
         }
+        else if (line.starts_with("reads ")) run.reads.insert(line.substr(6));
         else if (line.starts_with("drawn ")) run.drawn = static_cast<long long>(toNumber(line.substr(6)).value_or(-1));
         else if (line.starts_with("seed ")) {
             const auto tab = line.find('\t');

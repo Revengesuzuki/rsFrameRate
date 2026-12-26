@@ -52,6 +52,7 @@ class Probe extends Node:
 	var placed := 1.0  # the one that is set, see place_scale
 	var listening := false
 	var arrived := []  # nodes that came into the tree since the last frame
+	var reads := {}  # values that draw random numbers when they are read
 	var steps := 0  # physics steps since the scene began
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
@@ -91,9 +92,7 @@ class Probe extends Node:
 		get_tree().process_frame.connect(frame_began)
 		if cfg.deal > 0:
 			get_tree().physics_frame.connect(func(): steps += 1; deal("step", steps))
-			# A timer that begins in a frame counts that one too, so it ends less than a frame before
-			# its time. That is mostly in the same frame of the slowest rate.
-			get_tree().process_frame.connect(func(): deal("frame", floori(float(n + 1) / fps * cfg.slowest + 1e-4)))
+			get_tree().process_frame.connect(func(): deal("frame", stretch(1)))
 			process_physics_priority = 0x7fffffff
 		# Last in every frame, so it sees what the game left behind.
 		process_priority = 0x7fffffff
@@ -127,6 +126,11 @@ class Probe extends Node:
 		if cfg.deal > 0:
 			# Seeds that are close to each other give similar first numbers.
 			seed(hash([int(cfg.deal), part, number]) * 0x9E3779B97F4A7C1)
+
+	# A timer that begins in a frame counts that one too, so it ends less than a frame before
+	# its time. That is mostly in the same frame of the slowest rate.
+	func stretch(ahead := 0) -> int:
+		return floori(float(n + ahead) / fps * cfg.slowest + 1e-4)
 
 	# The collisions of the next step come before its signal, and they may draw numbers too.
 	func _physics_process(_delta: float) -> void:
@@ -333,7 +337,15 @@ class Probe extends Node:
 			var node := from.get_node_or_null(NodePath(str(path.get_concatenated_names()) if not path.is_absolute() else "/" + str(path.get_concatenated_names())))
 			if node == null:
 				continue
+			deal("read", 0)
 			var v = node.get_indexed(NodePath(":" + str(path.get_concatenated_subnames())))
+			# A getter that draws a random number shifts those of the game each time it is read.
+			if cfg.deal > 0 and not reads.has(w.name):
+				var next_number := randi()
+				deal("read", 0)
+				if randi() != next_number:
+					reads[w.name] = true
+					out.store_line("reads " + w.name)
 			var text := text_of(w.name, v)
 			if text.is_empty() and not checked.has(w.name):
 				fail("%s: '%s' is not a number, bool or vector" % [w.name, w.path])
@@ -344,6 +356,7 @@ class Probe extends Node:
 
 	func write_line() -> void:
 		var line := sample()
+		deal("late", stretch())
 		var now := t + float(shift) / fps
 		if is_processing() and now >= written:
 			out.store_line("rsfr t=%s frame=%d%s" % [JSON.stringify(now, "", false, true), n + shift, line])

@@ -33,6 +33,7 @@ enum class Growth {
     AgainstRate,  // inversely proportional
     Shrinks,      // the difference is proportional to the frame time
     Waits,        // it changes in equal steps, and the time between them is rounded up to whole frames
+    WithinFrame,  // only because less than one frame is allowed
     // The distance to the reference changes in one place and then stays:
     Late,            // by no more than one frame earlier or later explains
     Once,            // by more than that
@@ -62,8 +63,11 @@ struct Finding {
     double from = 0, to = 0;      // the stretch the growth was measured on
     std::vector<double> changes;  // one per rate over that stretch. For Waits the time between two steps
     bool partly = false;          // for WithRate: a part of the change is the same at every rate
+    bool inFrames = false;        // for WithRate: the same at every rate when it is counted in frames
+    int frames = 0;               // for how many
 
-    // For Late and Once at `rate`: `from` is the moment, `offset` the distance after it.
+    // For Late and Once at `eventRate`: `from` is the moment, `offset` the distance after it.
+    int eventRate = 0;  // not `rate` when that one is only different within a frame
     double offset = 0;
     double delay = 0;  // for Late: the time in which the value moves that far
     std::string earlier;  // for both: the first value that was different before it
@@ -91,6 +95,7 @@ struct Report {
     std::vector<Finding> findings;
     std::vector<MovedChange> sceneChanges;  // the first one at each rate, if a finding depends on it
     std::vector<MovedChange> timeScales;    // the same for Engine.time_scale
+    std::vector<std::string> reads;  // values that take random numbers when they are read, if that matters
     std::vector<long long> drawn;  // random numbers used at each rate, if it is more at higher ones and that matters
     std::optional<ClockedScale> clockedScale;  // only when two runs disagree
     std::vector<std::string> newSeeds;  // random generators with another seed in every run, "" is the global one

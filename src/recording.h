@@ -37,6 +37,7 @@ struct Recording {
     Series frames;      // the frame counter, used to prove the rate
     std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
+    std::set<std::string> reads;  // values that take random numbers when they are read
     long long drawn = -1;  // how many global random numbers were used, if that is known
     std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::vector<TimeScale> timeScales;  // what the game asked for

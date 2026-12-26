@@ -58,6 +58,10 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
         out += "    It changes in equal steps, and the time between two of them is up to one frame too\n"
                "    long. That is what a cooldown or a timer looks like that only starts again in the\n"
                "    next frame. Carry the rest over, or count in _physics_process.\n";
+    } else if (f.growth == Growth::WithinFrame) {
+        out += "    With 1 frame allowed nothing would be different. Between two physics steps or two\n"
+               "    drawn frames the value goes further than what is allowed, so a right game is\n"
+               "    different too. Allow at least 1 frame.\n";
     } else if (f.growth == Growth::Shrinks) {
         out += "    The difference shrinks with the length of a frame. That is what delta time in\n"
                "    a simple step-by-step calculation looks like, or an action that waits for the\n"
@@ -65,7 +69,7 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
                "    once too often. If it is small enough for your game, allow it under [allow].\n";
     } else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta) {
         out += "    From about " + times(f.from, 1) + " s on it is " + word(std::abs(f.offset)) +
-               (f.offset > 0 ? " higher" : " lower") + " at " + std::to_string(f.rate) + " FPS, and that stays so.\n";
+               (f.offset > 0 ? " higher" : " lower") + " at " + std::to_string(f.eventRate) + " FPS, and that stays so.\n";
         if (f.growth == Growth::Late)
             out += "    The value moves that far in about " + times(f.delay * 1000, 0) + " ms. One event a frame early or\n"
                    "    late leaves that behind, such as a restart or the end of an animation.\n";
@@ -75,6 +79,10 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
             out += "    So one thing went another way there, for example a hit or a collision.\n";
         if (!f.earlier.empty())
             out += "    " + f.earlier + " was different before that, and this may only follow from it.\n";
+    } else if (f.inFrames) {
+        out += "    From about " + times(f.from) + " s on it does the same at every rate for " + std::to_string(f.frames) +
+               " drawn frames, however\n    long a frame is. That is what a fixed step or a fixed factor per frame looks like,\n"
+               "    without delta time.\n";
     } else if (f.growth != Growth::Unclear) {
         const bool with = f.growth == Growth::WithRate;
         const double ratio = f.changes.back() / f.changes.front();
@@ -205,6 +213,9 @@ std::string asText(const Report& r) {
     if (std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.dealt; }))
         out += "    Another rate only changes which random numbers a marked value gets. When every step\n"
                "    has the same ones at every rate, the marked values are the same.\n";
+    for (const auto& name : r.reads)
+        out += "    Reading " + name + " takes random numbers, because its getter draws them. That shifts the\n"
+               "    ones of the game, so leave it out of [watch].\n";
     if (!r.drawn.empty())
         out += "    The game took " + std::to_string(r.drawn.front()) + " global random numbers at " + std::to_string(r.rates.front()) +
                " FPS and " + std::to_string(r.drawn.back()) + " at " + std::to_string(r.rates.back()) +
@@ -237,7 +248,11 @@ std::string asJson(const Report& r, const std::string& scenario) {
     for (std::size_t i = 0; i < r.newSeeds.size(); ++i)
         out += (i ? "," : "") + jsonString(r.newSeeds[i].empty() ? "global" : r.newSeeds[i]);
     out += "],\"sceneChanges\":" + changeList(r.sceneChanges) + ",\"timeScaleChanges\":" + changeList(r.timeScales) +
-           ",\"drawnNumbers\":[" + [&] {
+           ",\"readsRandomNumbers\":[" + [&] {
+               std::string s;
+               for (const auto& name : r.reads) s += (s.empty() ? "" : ",") + jsonString(name);
+               return s;
+           }() + "],\"drawnNumbers\":[" + [&] {
                std::string s;
                for (const long long n : r.drawn) s += (s.empty() ? "" : ",") + std::to_string(n);
                return s;
@@ -269,12 +284,13 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    ",\"atEnd\":" + list(f.atEnd);
             if (f.growth == Growth::Waits) out += ",\"growth\":\"waits for frames\",\"changes\":" + list(f.changes);
             else if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
+            else if (f.growth == Growth::WithinFrame) out += ",\"growth\":\"within a frame\"";
             else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta)
                 out += std::string(",\"growth\":") +
                        (f.growth == Growth::Late   ? "\"one late event\""
                         : f.growth == Growth::Once ? "\"one-time change\""
                                                    : "\"one-time change with delta\"") +
-                       ",\"from\":" + exact(f.from) + ",\"offset\":" + exact(f.offset) +
+                       ",\"eventRate\":" + std::to_string(f.eventRate) + ",\"from\":" + exact(f.from) + ",\"offset\":" + exact(f.offset) +
                        (f.growth == Growth::Late ? ",\"delay\":" + exact(f.delay) : "") +
                        (f.earlier.empty() ? "" : ",\"earlier\":" + jsonString(f.earlier));
             else if (f.growth != Growth::Unclear)

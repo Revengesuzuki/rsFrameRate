@@ -307,6 +307,7 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
         }
         if (rate == f.rate) {
             f.from = *moment;
+            f.eventRate = rate;
             f.offset = offset;
             f.delay = delay;
         }
@@ -315,9 +316,57 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
     f.growth = growth;
 }
 
+// Something that moves by a fixed step in every drawn frame until it is there may be over too
+// soon to see a proportion, and with a fixed factor there is none. Counted in frames from its start it is the same at every rate.
+bool findFramesToGoal(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
+    constexpr std::size_t kLeast = 8;  // frames
+    // Where the value begins to move, for the last time before the difference.
+    const auto starts = [&](const Series& s) -> std::size_t {
+        std::size_t i = 0;
+        while (i + 1 < s.size() && s[i + 1].t < f.at.t + kSameMoment) ++i;
+        while (i > 0 && s[i].v != s[i - 1].v) --i;
+        while (i + 1 < s.size() && s[i + 1].v == s[i].v) ++i;
+        return i;
+    };
+    std::vector<std::size_t> from;
+    std::size_t frames = 1u << 30;
+    for (const Series& s : runs) {
+        const std::size_t i = starts(s);
+        std::size_t k = i;
+        while (k + 1 < s.size() && s[k + 1].v != s[k].v) ++k;
+        from.push_back(i);
+        frames = std::min(frames, k - i);
+    }
+    // They start in the same moment, give or take a frame of the slowest rate.
+    for (std::size_t r = 0; r < runs.size(); ++r)
+        if (std::abs(runs[r][from[r]].t - runs[ref][from[ref]].t) > 1.0 / config.rates.front() + kSameMoment) return false;
+    // Later on something else may happen that comes at the same time and not in the same frame.
+    const Series& base = runs[ref];
+    const auto same = [&](std::size_t k) {
+        const double way = base[from[ref] + k].v - base[from[ref]].v;
+        for (std::size_t r = 0; r < runs.size(); ++r)
+            if (std::abs(runs[r][from[r] + k].v - runs[r][from[r]].v - way) > 1e-3 * std::abs(way) + 1e-9) return false;
+        return true;
+    };
+    std::size_t fit = 0;
+    while (fit < frames && same(fit + 1)) ++fit;
+    if (fit < kLeast || std::abs(base[from[ref] + fit].v - base[from[ref]].v) <= f.at.allowed) return false;
+    frames = fit;
+    f.frames = static_cast<int>(fit);
+    f.growth = Growth::WithRate;
+    f.inFrames = true;
+    f.from = runs.back()[from.back()].t;
+    f.to = runs.back()[from.back() + frames].t;
+    for (std::size_t r = 0; r < runs.size(); ++r) {
+        const double start = runs[r][from[r]].t;
+        f.changes.push_back(valueAt(runs[r], start + f.to - f.from) - valueAt(runs[r], start));
+    }
+    return true;
+}
+
 // Looks for a stretch where the change per second follows the frame rate. Three
 // steps in a row must agree, so a single coincidence is not enough.
-void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
+void findGrowth(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
     const auto& rates = config.rates;
     if (rates.size() < 3) return findOneEvent(f, config, runs, ref);
     double begin = 0, end = 1e300;
@@ -358,7 +407,7 @@ void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& 
         return false;
     };
     // The order matters: a plain proportion says more than a line.
-    if (follows(step, false) || findWaits(f, rates, runs)) return;
+    if (follows(step, false) || findWaits(f, rates, runs) || findFramesToGoal(f, config, runs, ref)) return;
     // A counter needs more time than a tenth of a second to show how fast it is.
     if (follows(step, true) || follows((end - begin) / 4, true)) return;
 
@@ -396,6 +445,39 @@ void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& 
     if (apart < 3 || fits < 0.8 * apart) return;
     if (f.growth == Growth::Once) f.growth = Growth::OnceTimesDelta;
     else f.growth = Growth::Shrinks;
+}
+
+void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
+    findGrowth(f, config, runs, ref);
+    Allowance allow = config.allowanceFor(f.name);
+    if (f.growth != Growth::Unclear || allow.frames >= 1) return;
+    // Is it only different because less than one frame is allowed, and the value goes further
+    // than the allowance in that time?
+    const double frame = 1.0 / std::min(f.rate, config.reference);
+    const bool fast = std::any_of(runs[ref].begin(), runs[ref].end(), [&](const Sample& s) {
+        return std::abs(valueAt(runs[ref], s.t + frame) - s.v) > f.at.allowed;
+    });
+    if (!fast) return;
+    // The first difference is only that then, and may hide a later one with another reason.
+    allow.frames = 1;
+    Finding later;
+    later.name = f.name;
+    for (std::size_t i = 0; i < runs.size(); ++i)
+        if (const auto d = firstDeparture(runs[i], config.rates[i], runs[ref], config.reference, allow);
+            d && (later.rate == 0 || d->t < later.at.t)) {
+            later.rate = config.rates[i];
+            later.at = *d;
+        }
+    if (later.rate == 0) return void(f.growth = Growth::WithinFrame);
+    Config wider = config;
+    wider.allow[f.name] = allow;
+    findGrowth(later, wider, runs, ref);
+    if (later.growth != Growth::Late && later.growth != Growth::Once) return;
+    f.growth = later.growth;
+    f.from = later.from;
+    f.offset = later.offset;
+    f.delay = later.delay;
+    f.eventRate = later.rate;
 }
 
 const Recording* find(const std::vector<Recording>& runs, int rate, int repeat) {
@@ -829,10 +911,10 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
         const std::string vector = vectorOf(f.name);
         if (f.verdict != Finding::Different || vector.empty()) continue;
         for (const auto& other : report.findings)
-            if (other.verdict == Finding::NotChecked && vectorOf(other.name) == vector) {
+            if ((other.verdict == Finding::NotChecked || other.random) && vectorOf(other.name) == vector) {
                 Finding unknown;
                 unknown.name = f.name;
-                unknown.reason = "different, but " + other.name + " could not be checked";
+                unknown.reason = "different, but " + other.name + (other.random ? " depends on random numbers" : " could not be checked");
                 f = std::move(unknown);
                 break;
             }
@@ -891,8 +973,12 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     if (std::any_of(report.findings.begin(), report.findings.end(), [](const Finding& f) { return f.random; })) {
         for (const int rate : config.rates) report.drawn.push_back(find(runs, rate, 0)->drawn);
         const auto& d = report.drawn;
-        const bool more = std::is_sorted(d.begin(), d.end()) && d.front() >= 0 && 2 * d.back() >= 3 * d.front() + 8;
-        if (!more) report.drawn.clear();
+        const bool rises = std::adjacent_find(d.begin(), d.end(), [](long long a, long long b) { return a >= b; }) == d.end();
+        const bool more = rises && d.front() >= 0 && 10 * (d.back() - d.front()) >= d.front() + 80;
+        for (const Recording& r : runs)
+            if (r.repeat >= kDealt && report.reads.empty()) report.reads.assign(r.reads.begin(), r.reads.end());
+        // Then it is not the game that draws them.
+        if (!more || !report.reads.empty()) report.drawn.clear();
     }
     if (names.empty()) report.problems.push_back("the game reported no values");
 
@@ -912,7 +998,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     // findings are in the order of time, so the first one is the best place to look.
     for (auto& f : report.findings)
         if (const Finding& first = report.findings.front();
-            (f.growth == Growth::Once || f.growth == Growth::Late) && first.at.t < f.from - 2.0 / config.rates.front())
+            (f.growth == Growth::Once || f.growth == Growth::Late) && first.name != f.name && first.at.t < f.from - 2.0 / config.rates.front())
             f.earlier = first.name;
     return report;
 }
