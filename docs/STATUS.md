@@ -1,6 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.5 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.6 is released, in the private repository.
 
 ## Done
 
@@ -25,12 +25,13 @@ Last updated 26 December 2026. Version 0.2.5 is released, in the private reposit
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that except Godot 4.5 was repeated for 0.2.5.
+  that was repeated for 0.2.6.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.5: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 39 on commit cdcf9f4.
-- The published 0.2.5 files: the Windows and macOS programs with the C++ example (run 3 of
-  `release.yml`). The files have the SHA-256 of the ones from CI run 39. The Unreal game below was tried with 0.2.0.
+  0.2.6: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 40 on commit c05aefe.
+- The published 0.2.6 files: the Windows and macOS programs with the C++ example (run 4 of
+  `release.yml`). The files have the SHA-256 of the ones from CI run 40.
+  The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
 ### Unreal
@@ -80,8 +81,9 @@ run: the hint is right when the disagreement is gone after all seeds are fixed i
 | Disagree, no hint | 4 | 2 |
 
 - The six without a hint are three games. One fills a real audio buffer, one
-  loads files on another thread, and one takes a seed from the clock itself. The hint for
-  the last one is missing.
+  loads files on another thread, and one takes a seed from the clock itself. 0.2.6 names
+  the line where the last one does that. With a fixed number there, all 61 values that
+  were left out agree.
 - The lines of the source were added because of the two scenes in the table. A generator in
   a local or static variable can't be found from outside.
 - One scene of each of 106 of these projects, at all four rates, with 0.2.3 and with
@@ -99,7 +101,7 @@ read from the code.
 
 ### Restarts
 
-The plan, written on 26 December 2026 before the first run. The idea: the probe writes down
+The plan was written on 26 December 2026, before the first run (commit 29c90d8). The idea: the probe writes down
 when a new scene began. If a value is different and the scene did not change at the same
 moments, the reference rate runs once more with the changes at the moments of the other
 rate. If nothing is left of the difference, the value is `SAME`, with a note.
@@ -118,6 +120,40 @@ rate. If nothing is left of the difference, the value is `SAME`, with a note.
   delta time of a drawn frame, and a restart after a number of drawn frames.
 - **Good enough:** at least 9 of 10 scenarios with a false alarm in 0.2.5 have none any more,
   no new one, and every mistake found that moves a value by more than the allowance.
+
+What came out:
+
+- 461 projects from 16 searches, 90 of them restart a level in a script. In 54 the keys
+  move something that is the same at every rate. In five of those a watched node was gone
+  after the restart, because it only appears by chance or late. They don't count.
+
+| | First 40 projects | The other 9 |
+|---|---|---|
+| Scenarios | 80 | 18 |
+| With a finding, 0.2.5 | 66 (195 values) | 13 (71 values) |
+| With a finding, 0.2.6 | 2 (3 values) | 3 (7 values) |
+
+- The first try only moved the scene changes, and 47 of the first 40 projects' scenarios
+  still had a finding. Almost all of them were one thing: at 240 FPS three frames show the
+  new scene before its first physics step, and at 60 FPS none does. The probe now writes
+  down what a scene begins with. That left 5, and 6 in the other nine projects.
+- Three more changes came out of those, so the nine are not new projects any more either:
+  what happens in the last two frames of a scene doesn't count, one run may have another
+  scene change that the other one just misses, and the faster of the two rates runs again
+  instead of always the reference. With 120 physics steps a second, 60 FPS can't move a
+  restart by one step.
+- The five that are left: in two an attack or an enemy follows timers and drawn frames, and
+  all rates agree when those are tied to physics steps in a copy. One is the known slow
+  motion on a hit. In the last two, both in one game, something pushes the player a physics
+  step earlier at 144 and 240 FPS, and the reason was not found. Those three count as false
+  alarms.
+- **Mistakes on purpose:** 112 in 28 projects, a fourth kind was added: the delta time of a
+  drawn frame in a physics step. 12 did not move the value by more than the allowance,
+  mostly because the game sets it again in every frame. 8 are in two games where the value
+  depends on random numbers, and are `NOT CHECKED`. The other 92 were `DIFFERENT`.
+- Without a restart put in, 693 values in the 54 projects got the same answer as with
+  0.2.5. The one exception only changed while no scene was loaded, and is `NEVER MOVED` now.
+- The three games in which this kind of false alarm was first seen were not tried again.
 
 ### Fifth group
 
@@ -345,8 +381,14 @@ time in physics code, and a fixed step in every frame.
   into different steps at different rates, so that would mix up more numbers, not fewer.
 - Godot takes `Engine.time_scale` for delta when a frame begins, before any script runs.
   The probe looks at the scale at several points and takes the one that fits a frame.
-- A constant offset after a restart stays a finding. Allowing it would also hide a dash
-  or a jump that is multiplied by delta time.
+- A constant offset after a restart is only allowed when another run proves that the moment
+  of the restart is the whole reason. Allowing the offset itself would also hide a dash or a
+  jump that is multiplied by delta time.
+- That run is made at the faster of the two rates, because only that one can move a scene
+  change by a single physics step. It has to change the scene as often as the slower one,
+  and no change may be further away than the allowed frames.
+- Setting a seed with `seed()` is not looked for in the source. The probe sees when the
+  global random numbers don't follow from its own seed.
 - A constant offset after one event gets a hint instead. The run has to be ahead or behind
   by the same time from one moment on, because the distance alone grows while a player
   speeds up. 1.25 frames of the slower rate is the limit for "a frame early or late".
@@ -356,6 +398,8 @@ time in physics code, and a fixed step in every frame.
   parts of a vector `NOT CHECKED`.
 - The probe is loaded by a second script without any warnings. That one turns warnings off
   while it loads the probe, and the project gets its own setting back.
+- The files of a release come from the artifacts of the CI run. A script in the GitHub tab
+  can read them there, check their SHA-256 and put them into the release form.
 - `release.yml` downloads the Windows and macOS files of a release and runs them once. It
   is started by hand after publishing.
 - `frame=` is required. Without it nothing shows that the game ran at the rate it was
@@ -404,9 +448,9 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. A restart of the level while a key is held is the only kind of false alarm that came up
-   in three groups. Look for a way to recognize it.
-3. The probe can't tell when a game takes its seed from the clock itself.
+2. Slow motion on a hit starts one physics step later at 30 FPS. It is the known kind of
+   false alarm that is left. The run with moved scene changes may work for it too.
+3. A sixth group of projects with 0.2.6, with scenarios as in the fifth one.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
