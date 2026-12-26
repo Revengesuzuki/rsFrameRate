@@ -1,6 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.8 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.9 is released, in the private repository.
 
 ## Done
 
@@ -25,14 +25,15 @@ Last updated 26 December 2026. Version 0.2.8 is released, in the private reposit
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.8.
+  that was repeated for 0.2.9.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.8: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 42 on commit c12e097.
-- The published 0.2.8 files have the SHA-256 of the ones from CI run 42, where each was unpacked
-  and played the C++ example once. `release.yml` was not started for them, to save macOS minutes.
-  It was for 0.2.7 (run 5). The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth
-  group.
+  0.2.9: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 44 on commit 899dc7d. Run 43 stopped on macOS
+  because the Godot test took longer than its 10 minutes. It had needed almost as long in run 42. Now it
+  plays two runs at a time and takes 7.5 minutes there.
+- The published 0.2.9 files have the SHA-256 of the ones from CI run 44, where each was unpacked
+  and played the C++ example once. `release.yml` was not started for 0.2.8 and 0.2.9, to save macOS
+  minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
@@ -174,6 +175,29 @@ value is `SAME`, with a note. Compared are 0.2.8 and the program from the commit
 - **Good enough:** no wrong `SAME`, at least 9 of 10 sentences right, and at least half of the values
   that 0.2.8 gave up on because of another seed get an answer.
 
+What came out:
+
+- 10 of the 400 projects count. Most of the others have no license, or are too large, or nothing
+  moves with these keys. In three of the 10, five values were given up on because of another seed.
+- **The goal was missed.** One of the five got an answer, a `SAME`, and that was right. In the other
+  two projects the rates differ in the copy with fixed numbers too, so `NOT CHECKED` is right there.
+  In all other projects a value was `DIFFERENT` before and after, apart from one that counts sounds and
+  now differs between two runs. The SHA-256 of the 10 scenario files in a row is
+  `98438c93af088439250ed4c162e79b851b78f59e0204de3a41f71460e2270ec8`.
+- **The sentence** came once and was wrong. The game draws nothing in drawn frames, but reading the
+  watched value does, because its getter has a random number in it. Now each value is tested for that, the
+  report names it, and the reading no longer shifts the numbers of the deals. That value is
+  `NOT CHECKED` again, because it is only a random number.
+- The sentence needed half as many numbers again at the highest rate, and a game that takes thousands
+  at the start never gets there. Now it has to be more at each higher rate, and 10% in all.
+- So a camera shake was not in this group. It is in the first and the last of the 12 games with slow
+  motion, which were used to build this. In the first one the horizontal position of the boss is `SAME`
+  now. The vertical one stays `NOT CHECKED`. In the last one timers mix up the numbers even with the deals.
+- **Made-up games,** each with 6 to 12 seeds: a random step in physics next to a shake was `SAME` in
+  all 24 runs of the last two versions, and so was a goal that a timer sets once in 16. An enemy that may come in every
+  drawn frame, with a chance between 0.4% and 10%, was never `SAME`, in 64 runs. A timer that is started
+  again and again falls behind at slow rates, and stays `NOT CHECKED` or `DIFFERENT`.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -227,6 +251,16 @@ What came out:
 - To play them: `cmake --build build --target hint_games`, then
   `GODOT=/path/to/godot build/hint_games build/rsframerate`. It takes less than 20 minutes, and
   exit code 1 is expected.
+
+- **The last three without a hint,** looked at for 0.2.9. The lift now has one, because it does the
+  same at every rate when it is counted in drawn frames. The two figures that stop for a timer had an
+  allowance of 0 frames. With that the games without the mistake are `DIFFERENT` too, because the value goes
+  further than the allowance between two physics steps. That is a mistake in the games. The report
+  says so now, and in one of the two it finds the lost step behind it. The new hint was added to the
+  lists of the three mistakes with 0 frames. The SHA-256 of the file is now
+  `d98cb444f979592bdddceb1aa67bd94e110b9a858f1587194285aa323de7d0e3`.
+- All eight games again with 0.2.9: 48 right hints, none wrong, none missing for a kind that has one, and
+  the gem that the game shows at every rate. That is no new result, because the games are used up.
 
 ### Sixth group
 
@@ -590,8 +624,11 @@ time in physics code, and a fixed step in every frame.
 - A fade asks for other scales at every rate. Those are not moved: the game often reads the
   last scale to get the next one, so a wrong fade would pass for a right one.
 - In slow motion the allowed frames count in game time, but never less than in real time.
-- Giving out a new seed at every physics step was considered and dropped. Timers fall
-  into different steps at different rates, so that would mix up more numbers, not fewer.
+- A new seed at every physics step mixes up the numbers of timers, which fall into different steps
+  at different rates. So it is only used as proof in runs of its own, and only when nothing is left of a
+  difference. What differs there is not a finding.
+- In a drawn frame the seed belongs to the stretch of time that one frame of the slowest rate takes.
+  A timer mostly ends in the same stretch at every rate.
 - Godot takes `Engine.time_scale` for delta when a frame begins, before any script runs.
   The probe looks at the scale at several points and takes the one that fits a frame.
 - A constant offset after a restart is only allowed when another run proves that the moment
@@ -671,12 +708,12 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Hints: a figure that stops for a timer and then goes on, and a lift that moves by a fixed step per
-   drawn frame until it is at the top, get none. The eight games are not new any more, so another
-   result needs new ones.
+2. A result for the hints with new games. The eight games are used up.
 3. A value that loses a little at several moments has no hint of its own, only no wrong one.
-4. Random numbers that a camera shake draws in every drawn frame leave many values `NOT CHECKED`.
-   The report can't tell yet that this is the reason.
+4. The deals in games with a camera shake that were not used to build them. Timers that end in
+   another step still get other numbers.
+5. A game that calls `randomize()` could be compared with the deals too, because they set the global
+   seed themselves. That is not tried yet.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
