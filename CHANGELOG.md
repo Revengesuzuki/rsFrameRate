@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New hint for a counter that goes up in equal steps, such as shots or coins: when each wait
+  is rounded up to the next drawn frame, the report shows the time between two steps.
+- A fixed step per drawn frame gets its hint also when another part of the value is right.
+  Before, the value had to grow by nothing else.
+- A wait for a number of drawn frames gets the hint about waiting for frames.
+- The hint for a difference that shrinks with the length of a frame also names delta time
+  that is multiplied once too often next to a part that is right.
+- `hint_games` in the build folder, not built unless asked for: small games with known mistakes
+  that show whether the hints are right.
+
 ## 0.2.7 - 26 December 2026
 
 - Godot takes `Engine.time_scale` when a drawn frame begins, so slow motion on a hit can

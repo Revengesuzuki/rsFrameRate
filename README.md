@@ -277,6 +277,9 @@ moved. `--json FILE` writes the same results for scripts.
   0.2.6 and none has one now. One could not be checked, because a position stops being a
   number there when the time scale is 0. 81 frame rate mistakes next to the slow motion moved a value by more
   than the allowance. 78 were found, and three were `NOT CHECKED` because of random numbers.
+- 53 known mistakes in eight small games made for this, to see whether the hint in the report
+  describes them. In the four games that were kept back until the hints were ready, 19 of 21
+  hints were right. That is newer than version 0.2.7.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
