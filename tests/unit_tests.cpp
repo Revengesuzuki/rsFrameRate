@@ -493,6 +493,38 @@ void testRandomNumbers() {
     addSeeds(c, later, [](int k, double t) { return t * 110 + (t > 1 ? 50 * k : 0); });
     CHECK(compareRuns(c, later).exitCode() == 1);
 
+    // When every step has the same numbers at every rate, nothing is left of it.
+    const auto deal = [&](std::vector<Recording> runs, int number, double slow, double speed) {
+        for (auto& run : play(c, [=](double t, double dt, double) { return t * (dt > 0.02 ? slow : speed); }))
+            if (run.repeat == 0) {
+                run.repeat = kDealt + number;
+                runs.push_back(run);
+            }
+        return runs;
+    };
+    const auto dealt = compareRuns(c, deal(random, 0, 90, 90));
+    CHECK(dealt.exitCode() == 0 && dealt.findings.at(0).dealt);
+    CHECK(has(asText(dealt), "SAME         v (random numbers dealt again)") && has(asText(dealt), "Another rate only changes which"));
+    CHECK(has(asJson(dealt, "x"), "\"randomNumbers\":\"dealt again\""));
+    // The three other seeds may all miss it. The deals prove it without them.
+    CHECK(compareRuns(c, deal(enemy, 0, 90, 90)).exitCode() == 0);
+    // Something is left in one of two deals, nothing moves, or a run is missing.
+    CHECK(compareRuns(c, deal(deal(random, 0, 90, 90), 1, 80, 90)).exitCode() == 2);
+    CHECK(compareRuns(c, deal(deal(enemy, 0, 90, 90), 1, 80, 90)).exitCode() == 1);
+    CHECK(compareRuns(c, deal(random, 0, 0, 0)).exitCode() == 2);
+    auto broken = deal(random, 0, 90, 90);
+    broken.pop_back();
+    CHECK(compareRuns(c, broken).exitCode() == 2);
+    // How many numbers the game took is only told when it is more at higher rates.
+    auto drawn = random;
+    for (auto& run : drawn) run.drawn = 10 + run.rate;
+    CHECK(has(asText(compareRuns(c, drawn)), "The game took 40 global random numbers at 30 FPS and 250 at 240 FPS"));
+    CHECK(has(asJson(compareRuns(c, drawn), "x"), "\"drawnNumbers\":[40,70,154,250]"));
+    for (auto& run : drawn) run.drawn = 40;
+    CHECK(!has(asText(compareRuns(c, drawn)), "The game took"));
+    for (auto& run : drawn) run.drawn = run.rate == 30 ? -1 : 10 + run.rate;
+    CHECK(!has(asText(compareRuns(c, drawn)), "The game took"));
+
     // Two runs disagree, and the generators in them had other seeds.
     auto reseeded = play(c, [](double, double dt, double v) { return v + dt; });
     for (auto& run : reseeded)

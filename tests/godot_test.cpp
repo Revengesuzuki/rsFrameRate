@@ -223,6 +223,36 @@ func _physics_process(delta: float) -> void:
 	position.x += speed * delta
 )";
 
+// The camera shakes for a while, and that takes numbers from the global generator in every
+// drawn frame. So the boss gets others for its next goal.
+constexpr const char* kShake = R"(extends Node2D
+var boss := 0.0
+var goal := 0.0
+var shake := 0.0
+var time := 0.0
+var walked := 0.0
+
+func _physics_process(delta: float) -> void:
+	walked += 100.0 * delta
+	boss = move_toward(boss, goal, 200.0 * delta)
+	if Engine.get_physics_frames() % 30 == 0:
+		goal = randf_range(-100.0, 100.0)
+
+func _process(delta: float) -> void:
+	time += delta
+	if time > 0.3 and time < 0.8:
+		shake = randf_range(-5.0, 5.0)
+)";
+
+// Here the drawn frame itself is the mistake: each one may let an enemy in.
+constexpr const char* kChance = R"(extends Node2D
+var enemies := 0
+
+func _process(_delta: float) -> void:
+	if randf() < 0.1:
+		enemies += 1
+)";
+
 // Nothing in the scene holds this one, so only the source shows it.
 constexpr const char* kLocal = R"(extends Node2D
 var speed := 0.0
@@ -480,6 +510,10 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "shot.tscn") << oneNode("shot.gd");
     std::ofstream(dir / "sometimes.gd") << kSometimes;
     std::ofstream(dir / "sometimes.tscn") << oneNode("sometimes.gd");
+    std::ofstream(dir / "shake.gd") << kShake;
+    std::ofstream(dir / "shake.tscn") << oneNode("shake.gd");
+    std::ofstream(dir / "chance.gd") << kChance;
+    std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "dice.gd") << kDice;
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
     std::ofstream(dir / "restart.gd") << kRestart;
@@ -589,7 +623,7 @@ int main(int argc, char** argv) {
     // Other numbers in another order are not a frame rate bug. Next to them one is.
     CHECK(scenario(scene + "dice.tscn\n[watch]\nfirst = .:first\nsecond = .:second\nsteps = .:steps\n") == 1);
     CHECK(has("NOT CHECKED  first: it depends on random numbers"));
-    CHECK(has("NOT CHECKED  second: it depends on random numbers"));
+    CHECK(has("SAME         second (random numbers dealt again)"));
     CHECK(has("DIFFERENT    steps"));
 
     scenario(scene + "dice.tscn\n");
@@ -605,6 +639,13 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "spawner.tscn\n" + late) == 1);
     CHECK(has("DIFFERENT    boss_spun") && has("SAME         boss.x") && has("SAME         wave.x"));
     if (failures) std::puts((late + output).c_str());
+
+    // Random numbers that are drawn in every drawn frame shift the others.
+    CHECK(scenario(scene + "shake.tscn\n[watch]\nboss = .:boss\nshake = .:shake\nwalked = .:walked\n") == 2);
+    CHECK(has("SAME         boss (random numbers dealt again)") && has("SAME         walked\n"));
+    CHECK(has("NOT CHECKED  shake: it depends on random numbers") && has("some are drawn in every drawn frame"));
+    CHECK(scenario(scene + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
+    CHECK(output.find("dealt again") == std::string::npos);
 
     // Why two runs disagree.
     CHECK(scenario(scene + "randomize.tscn\n[watch]\nenemy = .:position\n") == 2);
