@@ -303,6 +303,8 @@ void testOneLateEvent() {
         })).findings.at(0);
     };
     CHECK(shots(4 / 30.0, 7 / 60.0, 15 / 144.0, 25 / 240.0).growth == Growth::Waits);
+    // 0.3 s are a whole number of frames at all rates but one.
+    CHECK(shots(0.3, 0.3, 44 / 144.0, 0.3).growth == Growth::Waits);
     CHECK(shots(4 / 30.0, 7 / 60.0, 15 / 144.0, 19 / 240.0).growth != Growth::Waits);
     CHECK(shots(0.1, 7 / 60.0, 8 / 60.0, 9 / 60.0).growth != Growth::Waits);
 

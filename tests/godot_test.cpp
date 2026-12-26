@@ -283,6 +283,26 @@ func _process(delta: float) -> void:
 		shake = randf_range(-5.0, 5.0)
 )";
 
+// A Timer goes off between the nodes, and a chain of waits falls behind at slow rates. Both draw
+// numbers next to a shake.
+constexpr const char* kWaves = R"(extends Node2D
+var goal := 0.0
+var shake := 0.0
+var wave := 0.0
+
+func _ready() -> void:
+	var timer := Timer.new()
+	timer.timeout.connect(func(): goal += randf_range(10.0, 100.0) * randf())
+	add_child(timer)
+	timer.start(0.41)
+	for i in 6:
+		await get_tree().create_timer(0.21).timeout
+		wave += randf_range(10.0, 100.0)
+
+func _process(_delta: float) -> void:
+	shake = randf_range(-5.0, 5.0)
+)";
+
 // Nothing here draws a number in every frame, but reading "damage" does.
 constexpr const char* kGetter = R"(extends Node2D
 var goal := 0.0
@@ -564,6 +584,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "sometimes.tscn") << oneNode("sometimes.gd");
     std::ofstream(dir / "shake.gd") << kShake;
     std::ofstream(dir / "shake.tscn") << oneNode("shake.gd");
+    std::ofstream(dir / "waves.gd") << kWaves;
+    std::ofstream(dir / "waves.tscn") << oneNode("waves.gd");
     std::ofstream(dir / "getter.gd") << kGetter;
     std::ofstream(dir / "getter.tscn") << oneNode("getter.gd");
     std::ofstream(dir / "chance.gd") << kChance;
@@ -704,6 +726,8 @@ int main(int argc, char** argv) {
     scenario(scene + "getter.tscn\n[watch]\nboss = .:boss\ndamage = .:damage\n");
     CHECK(has("SAME         boss (random numbers dealt again)") && has("Reading damage takes random numbers"));
     CHECK(output.find("camera shake") == std::string::npos && output.find("Reading boss") == std::string::npos);
+    scenario(scene + "waves.tscn\n[watch]\ngoal = .:goal\nwave = .:wave\n[allow]\nwave = 1% 6 frames\n");
+    CHECK(has("SAME         goal (random numbers dealt again)") && has("SAME         wave (random numbers dealt again)"));
     CHECK(scenario(scene + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
     CHECK(output.find("dealt again") == std::string::npos);
 
