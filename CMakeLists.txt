@@ -59,6 +59,10 @@ if(BUILD_TESTING)
   target_link_libraries(godot_test PRIVATE rsfr)
   add_test(NAME godot COMMAND godot_test $<TARGET_FILE:rsframerate>)
   set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+
+  # Not a test for every push: about 60 scenarios. See docs/STATUS.md.
+  add_executable(hint_games EXCLUDE_FROM_ALL tests/hint_games.cpp ${manifest})
+  target_link_libraries(hint_games PRIVATE rsfr)
 endif()
 
 # cpack in the build folder writes rsframerate-0.2.7-linux-x64.zip and the like.
