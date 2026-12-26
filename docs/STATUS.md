@@ -1,6 +1,7 @@
 # Status
 
-Last updated 27 December 2026. Version 0.2.10 is released, in the private repository.
+Last updated 27 December 2026. Version 0.2.10 is released, in the private repository. The changelog has
+what is new since then.
 
 ## Done
 
@@ -294,6 +295,29 @@ What came out:
 - **No value became `DIFFERENT`,** so nothing can be said about those. The test project has one.
 - **The 14** are not about seeds alone: 13 of them also disagree in the copy with fixed seeds in the files. Seven have a name that
   says that they hold the real clock. The others were not followed up.
+
+### Numbers for each place in the source
+
+The plan was written on 27 December 2026, before the first run. There is a third way to deal: every place in the scripts
+that draws a random number gets numbers of its own, for each object that comes there. The scripts are only changed in
+memory. It is meant for games with bots that decide in drawn frames. The same games are to show how good a `DIFFERENT` with
+fixed seeds is, because no group so far had one. Compared are 0.2.10 and the program from the commit with this plan.
+
+- **Projects:** Godot 4 games that ask for a new seed with `randomize()` or make a `RandomNumberGenerator`, outside of add-ons.
+  3701 names come from 60 code searches for scripts with a `_process` that leaves its delta time unused and next to it a line that
+  moves, counts or draws something. They are taken in the order of the SHA-256 of `owner/name`. The rules for the license, the size,
+  native code and C# are the ones from before. Projects with `time_scale`, "shake" or "trauma" in any script are left out,
+  because those were searched for in the groups above. So nothing from there can come up again. A project from the first six groups could.
+- **Scenarios:** 3 seconds with the keys of the fifth group, in the first scene in which two runs at 60 FPS differ. That is the main
+  scene or one of the first six others. Up to four values, all of them such that differ between the two runs: the first position
+  with "player" in its name, another position, a number and one more position.
+- **What counts:** projects in which two runs of 0.2.10 disagree on at least one of these values and it names a new seed as the likely
+  or possible reason. The first 40 of them, or all among the first 1500 names.
+- **Right or wrong,** each in a copy with a fixed number in place of every random one: a `SAME` is right when all rates agree there. A
+  `DIFFERENT` is right when the rates differ there too, or the code explains it. A value should get an answer when the
+  copy gives it a plain `SAME` or `DIFFERENT`.
+- **Good enough:** no wrong `SAME`, at least 9 of 10 values that are `DIFFERENT` right, and the new program gives at least half of the
+  values that should get an answer one.
 
 ### Games made for the hints
 
@@ -759,7 +783,10 @@ time in physics code, and a fixed step in every frame.
 - A new seed at every physics step mixes up the numbers of timers, which fall into different steps
   at different rates. So it is only used as proof in runs of its own, and only when nothing is left of a
   difference. What differs there is not a finding.
-- Two ways to deal are not two chances for a wrong `SAME`: each has to agree at all rates in two deals of its own.
+- Three ways to deal are not three chances for a wrong `SAME`: each has to agree at all rates in two deals of its own.
+- The third way to deal goes by the place in the source and the object. An object is known by its path in the tree without the
+  numbers that Godot gives, and by how many with the same path came before it. A static function has no object, so
+  everything that calls it shares its numbers.
 - What draws numbers in every drawn frame can't be dealt by the order, because then the count of frames would matter. So only
   the part after the last `_process` goes by the order, and only when it draws anything.
 - In a drawn frame the seed belongs to the stretch of time that one frame of the slowest rate takes.
