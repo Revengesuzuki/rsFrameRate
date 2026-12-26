@@ -105,7 +105,8 @@ read from the code.
 
 ### Games with slow motion of their own
 
-The plan was written on 26 December 2026, before the first run. The tool is 0.2.7.
+The plan was written on 26 December 2026, before the first run. The tool is the one from
+commit d4c437f, which is 0.2.7 with the new hints.
 
 - **Projects:** Godot 4 games with a license that set `Engine.time_scale` in a script, from
   searches on GitHub, in the order of the SHA-256 of their names. They may have been used in
