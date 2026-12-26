@@ -325,6 +325,53 @@ func _process(_delta: float) -> void:
 		enemies += 1
 )";
 
+// Bots that decide in drawn frames, next to a camera shake.
+constexpr const char* kBots = R"(extends Node2D
+var shake := 0.0
+
+func _process(_delta: float) -> void:
+	shake = randf_range(-5, 5)
+)";
+
+constexpr const char* kBot = R"(extends Node2D
+var wait := randf_range(0.05, 0.3)
+var speed := pace()
+var way := Vector2.ZERO
+var ways: Array[Vector2] = [Vector2(40, 0), Vector2(0, 60), Vector2(-90, 10), Vector2(20, -70)]
+var gold := 0
+var unlucky := 0  # with a chance in every drawn frame, so this one is a mistake
+
+func _process(delta: float) -> void:
+	wait -= delta
+	if wait <= 0.0:
+		wait += 0.37
+		var next: Vector2 = ways.pick_random()
+		way = next * speed
+		ways.shuffle()
+		gold += int(ways[0].x) + randi() % 20 + randi_range(1, 5)
+	position += way * delta
+	if randf() < 0.1:
+		unlucky += 1
+
+static func pace() -> float:
+	return randf_range(0.5, 1.5)
+)";
+
+// One generator for the shake and for the decisions.
+constexpr const char* kShaker = R"(extends Node2D
+var rng := RandomNumberGenerator.new()
+var shake := 0.0
+var wait := 0.21
+var way := 0.0
+
+func _process(delta: float) -> void:
+	shake = rng.randf_range(-5, 5)
+	wait -= delta
+	if wait <= 0.0:
+		wait += 0.37
+		way = self.rng.randf_range(-50, 50)
+)";
+
 // Nothing in the scene holds this one, so only the source shows it.
 constexpr const char* kLocal = R"(extends Node2D
 var speed := 0.0
@@ -590,6 +637,16 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "getter.tscn") << oneNode("getter.gd");
     std::ofstream(dir / "chance.gd") << kChance;
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
+    std::ofstream(dir / "bots.gd") << kBots;
+    std::ofstream(dir / "bot.gd") << kBot;
+    std::ofstream(dir / "shaker.gd") << kShaker;
+    std::ofstream(dir / "shaker.tscn") << oneNode("shaker.gd");
+    std::string bots = "[gd_scene load_steps=3 format=3]\n[ext_resource type=\"Script\" path=\"res://bots.gd\" id=\"1\"]\n"
+                       "[ext_resource type=\"Script\" path=\"res://bot.gd\" id=\"2\"]\n"
+                       "[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
+    for (const std::string name : {"A", "B", "C"})
+        bots += "[node name=\"" + name + "\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"2\")\n";
+    std::ofstream(dir / "bots.tscn") << bots;
     std::ofstream(dir / "dice.gd") << kDice;
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
     std::ofstream(dir / "restart.gd") << kRestart;
@@ -700,13 +757,16 @@ int main(int argc, char** argv) {
 
     // Other numbers in another order are not a frame rate bug. Next to them one is.
     CHECK(scenario(scene + "dice.tscn\n[watch]\nfirst = .:first\nsecond = .:second\nsteps = .:steps\n") == 1);
-    CHECK(has("NOT CHECKED  first: it depends on random numbers"));
+    CHECK(has("SAME         first (random numbers dealt again)"));
     CHECK(has("SAME         second (random numbers dealt again)"));
     CHECK(has("DIFFERENT    steps"));
 
     scenario(scene + "dice.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("steps = .:steps"));
-    CHECK(output.find(".:first") == std::string::npos && has("depend on random numbers"));
+    CHECK(has("first = .:first"));
+    scenario(scene + "shake.tscn\n");
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("walked = .:walked"));
+    CHECK(output.find(".:shake") == std::string::npos && has("depend on random numbers"));
 
     // Nodes that are not there in the first frame.
     scenario(scene + "spawner.tscn\n");
@@ -730,6 +790,15 @@ int main(int argc, char** argv) {
     CHECK(has("SAME         goal (random numbers dealt again)") && has("SAME         wave (random numbers dealt again)"));
     CHECK(scenario(scene + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
     CHECK(output.find("dealt again") == std::string::npos);
+
+    // A decision in a drawn frame gets the same number at every rate, a chance in each one does not.
+    scenario(scene + "bots.tscn\n[watch]\na = A:way\nc = C:way\ngold = B:gold\nunlucky = A:unlucky\n");
+    CHECK(has("SAME         a.x (random numbers dealt again)") && has("SAME         a.y (random numbers dealt again)"));
+    CHECK(has("SAME         c.x (random numbers dealt again)") && has("SAME         gold (random numbers dealt again)"));
+    CHECK(output.find("SAME         unlucky") == std::string::npos);
+    CHECK(scenario(scene + "shaker.tscn\n[watch]\nway = .:way\n") == 0);
+    CHECK(has("SAME         way (seeds fixed, random numbers dealt again)"));
+    if (failures) std::puts(output.c_str());
 
     // Why two runs disagree.
     const std::string enemy = "[watch]\nenemy = .:position\n";
