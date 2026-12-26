@@ -99,6 +99,31 @@ exceptions. The delay in the JSON report got its test afterwards. The folder nam
 Windows are in the end-to-end test, which passes there, but the failure before was only
 read from the code.
 
+### Fifth group
+
+The plan, written on 26 December 2026 before the first run at four rates:
+
+- **Projects:** the 117 of the 223 downloads above that were not used there, minus those
+  that turn out to be in an earlier group. They are taken in the order of the SHA-256 of
+  their names. Left out: scenes that Godot itself can't load, and games where nothing moves
+  with the keys below. The first 45 that are left are used.
+- **Scenarios:** one for each project, 3 seconds, Godot 4.8, the default allowance. One rule
+  presses the keys in all of them: an action for "right" from 0.5 to 1.5 s, "jump" or "up"
+  at 1 s, "shoot" or "attack" at 1.5 s, "left" from 2 to 2.5 s. It is the main scene, or
+  the scene where most values move when the main scene is a menu.
+- **Values:** up to four, picked from a list of everything that moves at 30 and 60 FPS that
+  doesn't show what differs: the player, something that moves by itself, a node that comes
+  later, and a number that the player sees. Rotations get `1% radians`.
+- **False alarms:** a finding is right when the code explains it and all rates agree after
+  that code is tied to physics steps in a copy. Every other finding is a false alarm. A hint
+  is right when it describes what the code does.
+- **Misses, counted on their own:** one mistake on purpose in at least 25 projects without
+  a finding, half of them a wrong delta time and half a fixed step per frame. It is a miss
+  when the mistake changes a watched value by more than the allowance at one rate and not
+  at another, and the report says `SAME`.
+- **Good enough:** at most 2 false alarms, at most 1 miss, at least 8 of 10 hints right.
+  Each kind of wrong answer gets a test that fails before it is fixed.
+
 ### Fourth group
 
 The plan was written on 26 December 2026, before the first run at four rates (commit
