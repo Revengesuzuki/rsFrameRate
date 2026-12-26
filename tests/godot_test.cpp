@@ -115,6 +115,34 @@ func _process(delta: float) -> void:
 	time += delta
 )";
 
+// A figure runs into something and turns around, twice. Each time everything is slow for a moment. Godot
+// reads the time scale once per frame. At 30 FPS the hit is in the first of two physics
+// steps, so the second one still has full speed there. "%s" ends the slow motion.
+constexpr const char* kHit = R"(extends Node2D
+var spin := 0.0
+var slow := 0
+var way := 1.0
+
+func hit() -> void:
+	way = -way
+	Engine.time_scale = %s
+	slow = 1
+	%s
+
+func _physics_process(delta: float) -> void:
+	position.x += way * 600.0 * delta
+	if position.x > 225.0 and way > 0.0 or position.x < 45.0 and way < 0.0:
+		hit()
+
+func _process(_delta: float) -> void:
+	if slow > 0:
+		spin += 0.01
+		slow += 1
+		if slow == %s:
+			Engine.time_scale = 1.0
+			slow = 0
+)";
+
 // Two timers go off at 0.51 and 0.52 s and each picks a speed. At 30 FPS both fall
 // into one frame, and the later one, which was started first, gets the first number.
 constexpr const char* kDice = R"(extends Node2D
@@ -203,6 +231,12 @@ func _physics_process(delta: float) -> void:
 std::string oneNode(const std::string& script) {
     return "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://" + script +
            "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
+}
+
+std::string hitScript(const std::string& scale, const std::string& end, const std::string& frames = "-1") {
+    std::string s = kHit;
+    for (const std::string& part : {scale, end, frames}) s.replace(s.find("%s"), 2, part);
+    return s;
 }
 
 // The level restarts while a key is held. At 30 FPS one more physics step runs before
@@ -392,6 +426,17 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "player.gd") << kPlayer;
     std::ofstream(dir / "slow.gd") << kSlow;
     std::ofstream(dir / "slow.tscn") << oneNode("slow.gd");
+    const std::string wait = "get_tree().create_timer(0.3, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)";
+    const std::vector<std::pair<std::string, std::string>> hits = {
+        {"hit", hitScript("0.05", wait)},
+        {"hit_stop", hitScript("0.0", wait)},
+        {"hit_frames", hitScript("0.05", "pass", "5")},  // as many drawn frames at every rate
+        {"hit_frame", hitScript("0.05", "pass", "3")},
+        {"hit_rate", hitScript("0.05 if get_process_delta_time() > 0.01 else 0.3", wait)}};
+    for (const auto& [name, script] : hits) {
+        std::ofstream(dir / (name + ".gd")) << script;
+        std::ofstream(dir / (name + ".tscn")) << oneNode(name + ".gd");
+    }
     std::ofstream(dir / "dice.gd") << kDice;
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
     std::ofstream(dir / "restart.gd") << kRestart;
@@ -546,6 +591,16 @@ int main(int argc, char** argv) {
     CHECK(has("SAME         player.x") && has("SAME         look") && has("DIFFERENT    dash") && has("DIFFERENT    spin"));
     CHECK(scenario(scene + "restart_frames.tscn\n[watch]\nplayer = .:position\n" + walk) == 1);
     CHECK(has("DIFFERENT    player.x"));
+
+    // The same for slow motion. What else depends on the frame rate stays a finding.
+    const std::string figure = "\n[watch]\nplayer = .:position\nspin = .:spin\n";
+    for (const std::string name : {"hit", "hit_stop"}) {
+        CHECK(scenario(scene + name + ".tscn" + figure) == 1);
+        CHECK(has("SAME         player.x (time scale change moved)") && has("DIFFERENT    spin"));
+        CHECK(has("At 30 FPS the time scale changed at 0.4 s, at 60 FPS at 0.383333 s"));
+    }
+    for (const std::string name : {"hit_frames", "hit_frame", "hit_rate"})
+        CHECK(scenario(scene + name + ".tscn" + figure) == 1 && has("DIFFERENT    player.x"));
 
     // Without such a proof one event on another frame stays a finding.
     CHECK(scenario(scene + "attack.tscn\n[watch]\nhealth = .:health\n") == 1);

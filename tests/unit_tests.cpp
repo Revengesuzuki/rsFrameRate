@@ -485,14 +485,14 @@ void testSceneChanges() {
     };
     auto withMoved = [&](std::vector<Recording> runs, const Rule& f, double at) {
         Recording r = play(c, f)[2];
-        r.repeat = kMovedScenes;
+        r.repeat = kMovedChanges;
         r.like = 30;
         r.sceneChanges = {at};
         runs.push_back(r);
         return runs;
     };
     const auto runs = game(walk(late), walk(early));
-    CHECK(runs[2].rate == c.reference && (movedScenes(c, runs) == std::vector<int>{30}));
+    CHECK(runs[2].rate == c.reference && (movedChanges(c, runs) == std::vector<int>{30}));
     CHECK(compareRuns(c, runs).exitCode() == 1);  // without the other run nobody knows
     const auto same = compareRuns(c, withMoved(runs, walk(late), early));
     CHECK(same.exitCode() == 0 && (same.findings.at(0).moved == std::vector<int>{30}));
@@ -520,7 +520,7 @@ void testSceneChanges() {
     };
     auto missed = game(trap(late, false), trap(early, true));
     for (auto& r : missed) if (r.rate != 30) r.sceneChanges.push_back(1.6);
-    CHECK((movedScenes(c, missed) == std::vector<int>{30}));
+    CHECK((movedChanges(c, missed) == std::vector<int>{30}));
     CHECK(compareRuns(c, withMoved(missed, trap(late, false), early)).exitCode() == 0);
     auto caught = withMoved(missed, trap(late, false), early);
     caught.back().sceneChanges.push_back(1.6);  // it is caught there too, so that isn't the reason
@@ -529,10 +529,10 @@ void testSceneChanges() {
     // At 144 FPS the restart comes a step earlier. That can only be moved in the faster run.
     auto fast = play(c, [&](double t, double dt, double v) { return walk(dt > 0.01 ? late : early)(t, dt, v); });
     for (auto& r : fast) r.sceneChanges = {r.rate <= 60 ? late : early};
-    CHECK((movedScenes(c, fast) == std::vector<int>{144, 240}) && compareRuns(c, fast).exitCode() == 1);
+    CHECK((movedChanges(c, fast) == std::vector<int>{144, 240}) && compareRuns(c, fast).exitCode() == 1);
     for (const std::size_t i : {4u, 6u}) {
         Recording r = play(c, walk(late))[i];
-        r.repeat = kMovedScenes;
+        r.repeat = kMovedChanges;
         r.like = 60;
         r.sceneChanges = {early};
         fast.push_back(r);
@@ -554,7 +554,7 @@ void testSceneChanges() {
     // The scene changes at one rate only.
     auto once = withMoved(runs, walk(late), early);
     for (auto& r : once) if (r.rate == 30) r.sceneChanges.clear();
-    CHECK(movedScenes(c, once).empty() && compareRuns(c, once).exitCode() == 1);
+    CHECK(movedChanges(c, once).empty() && compareRuns(c, once).exitCode() == 1);
 }
 
 void testAngles() {
@@ -587,6 +587,62 @@ void testJson() {
 
 }  // namespace
 
+// Slow motion begins and ends with a drawn frame. In these runs the figure walks into something
+// at 0.5 s.
+void testTimeScales() {
+    const auto c = basic();
+    const double early = 31.0 / 60, late = 32.0 / 60;
+    auto slowed = [](double from, double to) {
+        return [=](double t, double, double) {  // it turns around half way
+            return std::abs(200 * (t - 0.95 * std::max(0.0, std::min(t, to) - from)) - 100);
+        };
+    };
+    auto game = [&](double length, double scale) {
+        auto runs = play(c, [&](double t, double dt, double v) {
+            const double from = dt > 0.02 ? late : early;
+            return slowed(from, from + length)(t, dt, v);
+        });
+        for (auto& r : runs) {
+            const double from = r.rate == 30 ? late : early;
+            r.timeScales = {{from, from, scale}, {from + length, from + length, 1}};
+        }
+        return runs;
+    };
+    auto withMoved = [&](std::vector<Recording> runs, double length, double scale, double from) {
+        Recording r = play(c, slowed(late, late + length))[2];
+        r.repeat = kMovedChanges;
+        r.like = 30;
+        r.timeScales = {{from, from, scale}, {from + length, from + length, 1}};
+        runs.push_back(r);
+        return runs;
+    };
+    const auto runs = game(0.3, 0.05);
+    CHECK((movedChanges(c, runs) == std::vector<int>{30}));
+    CHECK(compareRuns(c, runs).exitCode() == 1);
+    const auto same = compareRuns(c, withMoved(runs, 0.3, 0.05, early));
+    CHECK(same.exitCode() == 0 && (same.findings.at(0).moved == std::vector<int>{30}));
+    CHECK(has(asText(same), "SAME         v (time scale change moved)") &&
+          has(asText(same), "At 30 FPS the time scale changed at 0.533333 s, at 60 FPS at 0.516667 s"));
+    CHECK(has(asJson(same, "x"), "\"timeScaleChanges\":[{\"rate\":30,") && has(asJson(same, "x"), "\"timeScaleMoved\":[30]"));
+    CHECK(!has(asJson(same, "x"), "sceneChangeMoved"));
+
+    // The game asked for it at quite another moment, for another one, or only once.
+    CHECK(compareRuns(c, withMoved(runs, 0.3, 0.05, early - 0.05)).exitCode() == 1);
+    CHECK(compareRuns(c, withMoved(runs, 0.3, 0.1, early)).exitCode() == 1);
+    auto once = withMoved(runs, 0.3, 0.05, early);
+    once.back().timeScales.pop_back();
+    CHECK(compareRuns(c, once).exitCode() == 1);
+    // As many drawn frames at both rates.
+    auto counted = withMoved(runs, 0.3, 0.05, early);
+    for (auto& r : counted)
+        if (r.rate == 60) r.timeScales[1].t = r.timeScales[0].t + 9.0 / 60;
+    CHECK(compareRuns(c, counted).exitCode() == 1);
+    // A tween asks for another scale in every frame. Those can't be moved.
+    auto tween = runs;
+    for (auto& r : tween) r.timeScales[1].scale = 1.0 / r.rate;
+    CHECK(movedChanges(c, tween).empty());
+}
+
 int main() {
     testLines();
     testRateProof();
@@ -597,6 +653,7 @@ int main() {
     testUnreliableRuns();
     testRandomNumbers();
     testSceneChanges();
+    testTimeScales();
     testAngles();
     testJson();
     if (failures == 0) std::puts("ok");
