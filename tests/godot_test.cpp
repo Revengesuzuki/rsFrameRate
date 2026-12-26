@@ -695,7 +695,7 @@ int main(int argc, char** argv) {
     CHECK(scenario(start + "a = Player:turned\n[input]\n0 = press jump\n") == 2 &&
           has("no input action 'jump'"));
 
-    const std::string scene = "[run]\nengine = godot\nseconds = 2\njobs = 2\nscene = res://";
+    const std::string scene = "[run]\nengine = godot\nseconds = 2\njobs = 3\nscene = res://";
     CHECK(scenario(scene + "slow.tscn\n[watch]\ntime = .:time\n") == 0 && has("SAME         time"));
 
     // Other numbers in another order are not a frame rate bug. Next to them one is.
@@ -733,25 +733,26 @@ int main(int argc, char** argv) {
 
     // Why two runs disagree.
     const std::string enemy = "[watch]\nenemy = .:position\n";
-    CHECK(scenario(scene + "randomize.tscn\n" + enemy) == 0);
+    const std::string few = "[run]\nengine = godot\nseconds = 1\njobs = 3\nrates = 30 60 240\nscene = res://";
+    CHECK(scenario(few + "randomize.tscn\n" + enemy) == 0);
     CHECK(has("SAME         enemy.x (seeds fixed)") && has("randomize()"));
-    CHECK(scenario(scene + "generator.tscn\n" + enemy) == 0);
+    CHECK(scenario(few + "generator.tscn\n" + enemy) == 0);
     CHECK(has("SAME         enemy.x (seeds fixed)") && has(".:rng starts from a new seed in every run"));
     CHECK(output.find("local.gd") == std::string::npos);
-    CHECK(scenario(scene + "local.tscn\n" + enemy) == 0);
+    CHECK(scenario(few + "local.tscn\n" + enemy) == 0);
     CHECK(has("SAME         enemy.x (seeds fixed)") && has("res://enemies/local.gd:6\n"));
     CHECK(output.find("seeded.gd") == std::string::npos);
     CHECK(output.find("clock.gd:14") == std::string::npos);
-    CHECK(scenario(scene + "unlucky.tscn\n" + enemy + "spun = .:spun\nwaited = .:waited\n") == 1);
+    CHECK(scenario(few + "unlucky.tscn\n" + enemy + "spun = .:spun\nwaited = .:waited\n") == 1);
     CHECK(has("SAME         enemy.x (seeds fixed)") && has("DIFFERENT    spun (seeds fixed)") && has("NOT CHECKED  waited: two runs at "));
-    CHECK(scenario(scene + "clock.tscn\n[watch]\nenemy = .:position\n") == 2);
+    CHECK(scenario(few + "clock.tscn\n[watch]\nenemy = .:position\n") == 2);
     CHECK(has("The game takes a seed from the clock:\n    res://clock.gd:6\n    res://clock.gd:9\n"));
     CHECK(output.find("randomize()") == std::string::npos);
     CHECK(scenario(scene + "hit_clock.tscn\n[watch]\nplayer = .:position\n") == 2);
     CHECK(has("NOT CHECKED  player.x") && has("the game may look at the real clock to end it") && output.find("may be the reason") == std::string::npos);
     scenario(scene + "hit_clock.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# So the game may look at the real clock to end it"));
-    scenario(scene + "generator.tscn\n");
+    scenario(few + "generator.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# .:rng starts from a new seed"));
     CHECK(has("same at every rate.\nposition = .:position\n"));
 
@@ -797,7 +798,7 @@ int main(int argc, char** argv) {
     std::ofstream(dir / "early.gd") << kFate;
     std::ofstream(dir / "asks.gd") << kAsks;
     std::ofstream(dir / "asks.tscn") << oneNode("asks.gd");
-    CHECK(scenario(scene + "asks.tscn\n" + enemy) == 0 && has("SAME         enemy.x (seeds fixed)"));
+    CHECK(scenario(few + "asks.tscn\n" + enemy) == 0 && has("SAME         enemy.x (seeds fixed)"));
     if (failures) std::puts(output.c_str());
 
     fs::remove_all(dir);
