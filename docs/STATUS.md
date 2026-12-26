@@ -250,6 +250,30 @@ What came out:
 **The other half,** planned before its first run: the 396 names that are left, with the same rules, and the program from the
 commit with this text next to 0.2.9. All projects that count are used. Good enough is the same as above.
 
+What came out of the other half:
+
+- Only two of the 396 count, so this says little. In both 0.2.9 gives up on every value that should get an answer, because two runs
+  disagree. The new program answers five of those seven values with `SAME`, and all five are right. In the first
+  game two are left, the positions of the player's ship and of its camera. They were not followed up.
+- No finding with fixed seeds, and no wrong `SAME`. The SHA-256 of the two scenarios in a row is
+  `c9d24933169df487406fdf665a2c4ad2163f962421cf1d407d68f0ca02bebd9b`.
+
+### Games with new seeds
+
+The plan was written on 26 December 2026, before the first run. The two halves above have too few games with a new
+seed in every run to say how good the runs with fixed seeds are. Compared are again 0.2.9 and the program from before.
+
+- **Projects:** the 278 from the 1196 names above that have a license, can be loaded into Godot 4 and don't count there, in the same
+  order, if a script outside of add-ons calls `randomize()` or makes a `RandomNumberGenerator`. There is no script that starts a shake.
+- **Scenarios:** 3 seconds with the keys of the fifth group, in the first scene in which two runs at 60 FPS differ. That is the main
+  scene or one of the first six others. Up to four values, all of them such that differ between the two runs, picked as above.
+- **What counts:** projects in which two runs of 0.2.9 disagree on at least one of these values and it names a new seed as the
+  likely or possible reason. The first 25 of them, or all.
+- **Right or wrong,** each in a copy: a `SAME` is right when all rates agree with a fixed number in place of every random one, or with
+  fixed seeds in the files. A `DIFFERENT` is right when the rates differ with fixed numbers too, or the code explains it.
+- **Good enough:** no wrong `SAME`, at least 9 of 10 values that are `DIFFERENT` right, and at least half of the values on which two runs
+  of 0.2.9 disagree get one of the two answers.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -808,7 +832,7 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. The other half of the games with a camera shake, see above.
+2. The games with new seeds, see above.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
