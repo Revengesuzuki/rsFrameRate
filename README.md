@@ -1,4 +1,4 @@
-# rsFrameRate
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/banner-light.webp"><img width="100%" src="docs/images/art/banner-dark.webp" alt="rsFrameRate. A stopwatch with a film reel for a face."></picture>
 
 Your game works at 60 FPS. Does it at 144?
 
@@ -21,6 +21,8 @@ SAME         shots
 That output comes from [examples/turret.cpp](examples/turret.cpp), a small game
 loop with two mistakes left in on purpose.
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/how-light.webp"><img width="100%" src="docs/images/art/how-dark.webp" alt="Three steps. You test your game at one frame rate. The same scenario plays at 30, 60, 144 and 240 FPS. You see the first number that drifts."></picture>
+
 ## Is it for you?
 
 You need a scenario that plays by itself and a way to run the game with a fixed
@@ -31,6 +33,8 @@ buttons. For your own C++ engine you add one command line option and one
 It does not measure performance, and it can't judge a value you don't list.
 
 ## Get it
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/install-light.webp"><img align="right" width="110" src="docs/images/art/install-dark.webp" alt=""></picture>
 
 [Releases](https://github.com/Revengesuzuki/rsFrameRate/releases) have a zip for
 Linux x64, Windows x64 and macOS on ARM. The program is `bin/rsframerate`, and it
@@ -46,6 +50,8 @@ cmake --build build
 ```
 
 ## A C++ game
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/use-light.webp"><img align="right" width="110" src="docs/images/art/use-dark.webp" alt=""></picture>
 
 Give the game an option for the frame rate. With it, every update gets
 `1.0 / fps` as delta time, however long the frame really took. After each update
@@ -148,6 +154,8 @@ Blueprint, has not been tried**, because that needs a machine with the engine. N
 have the editor, Shipping builds and Windows. There is no `[watch]`, `[input]` or `scan`
 for Unreal.
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## Settings
 
 All of these go under `[run]`, and all but the first have a default.
@@ -171,6 +179,8 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 | `seed = 1` | For the game's random numbers. |
 
 ## On GitHub Actions
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/action-light.webp"><img align="right" width="110" src="docs/images/art/action-dark.webp" alt=""></picture>
 
 ```yaml
 - uses: actions/checkout@v5
@@ -259,14 +269,18 @@ Exit code 1 means something is different. 2 means something could not be checked
 or no value moved at all. 0 means everything was compared and at least one value
 moved. `--json FILE` writes the same results for scripts.
 
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
+
 ## Where it has been tried
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/measured-light.webp"><img align="right" width="110" src="docs/images/art/measured-dark.webp" alt=""></picture>
 
 - Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
 - C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
   small patch that gives them a fixed step.
 - 249 scenarios in 240 open source Godot projects, with hand-picked values and the
   default allowance. 183 had no finding. In 48 the code really depends on the frame
-  rate. Four were false alarms, see the limits below. 13 could not be checked, eight
+  rate. Four were false alarms, see the known limits below. 13 could not be checked, eight
   of them because of random numbers, and in one nothing moved.
 - 142 frame rate mistakes put into copies of those projects on purpose. 139 were found.
   The other three were `NOT CHECKED`: one sent a value to infinity, one only mattered
@@ -296,7 +310,9 @@ moved. `--json FILE` writes the same results for scripts.
 The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
 (ARM). The games above were only tried on Linux. Unity and Godot 3 are not supported.
 
-Known limits:
+## Known limits
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/limits-light.webp"><img align="right" width="110" src="docs/images/art/limits-dark.webp" alt=""></picture>
 
 - A Godot game that waits for real time (`Time.get_ticks_msec`, threads, the
   network) can't be compared. The second run is slowed down to expose this, and
@@ -333,6 +349,8 @@ Known limits:
   comes in those runs would be missed.
 
 ## License
+
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/license-light.webp"><img align="right" width="110" src="docs/images/art/license-dark.webp" alt=""></picture>
 
 GPL-3.0-or-later. Keep the [NOTICE](NOTICE) file, with the name Revengesuzuki,
 in copies and changed versions.

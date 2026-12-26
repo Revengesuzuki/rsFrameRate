@@ -40,6 +40,7 @@ endif()
 install(TARGETS rsframerate)
 install(FILES README.md CHANGELOG.md LICENSE NOTICE DESTINATION .)
 install(DIRECTORY examples DESTINATION .)
+install(DIRECTORY docs/images DESTINATION docs) # the readme shows them
 
 add_executable(turret examples/turret.cpp)
 
