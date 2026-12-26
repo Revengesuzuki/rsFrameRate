@@ -30,7 +30,8 @@ constexpr int kDealt = 100;
 struct Recording {
     int rate = 0;
     // 0 and 1, or kMovedChanges, or from kOtherSeeds on a run with another random seed, or from
-    // kDealt on one in which every step has random numbers of its own, the same at every rate
+    // kDealt on one in which every step has random numbers of its own, the same at every rate.
+    // The first two of those go by the time, the other two by the order of what draws them.
     int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;

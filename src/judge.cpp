@@ -96,16 +96,19 @@ Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
     if (report.count(Finding::Different) > 0) {
         for (auto& r : runOtherSeeds(config)) runs.push_back(std::move(r));
         report = compareRuns(config, runs);
-        // Two deals, because one may just miss what the rate changes. The second one only
-        // when the first one explains something.
-        const auto any = [&](bool Finding::*what) {
-            return std::any_of(report.findings.begin(), report.findings.end(), [&](const Finding& f) { return f.*what; });
+        // Two deals, because one may just miss what the rate changes. The second one only when
+        // the first one explains something, and the other way only when something is left.
+        const auto count = [&](bool Finding::*what) {
+            return std::count_if(report.findings.begin(), report.findings.end(), [&](const Finding& f) { return f.*what; });
         };
         const bool draws = std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat < 2 && r.drawn > 0; });
-        if (draws || any(&Finding::random))
-            for (int deal = 0; deal < 2 && (deal == 0 || any(&Finding::dealt)); ++deal) {
+        if (draws || count(&Finding::random) > 0)
+            for (int deal = 0; deal < 4; ++deal) {
+                const auto before = count(&Finding::dealt);
+                if (deal == 2 && report.count(Finding::Different) == 0 && count(&Finding::random) == before) break;
                 for (auto& r : runDealt(config, deal)) runs.push_back(std::move(r));
                 report = compareRuns(config, runs);
+                if (deal % 2 == 0 && count(&Finding::dealt) == before) ++deal;
             }
     }
     if (report.runsDisagree() && report.newSeeds.empty() && !report.clockedScale) {
@@ -122,7 +125,8 @@ void addFixedSeeds(const Config& config, Report& report, const Report& fixed) {
     bool any = false;
     for (const Finding& f : fixed.findings) {
         const auto old = std::find_if(report.findings.begin(), report.findings.end(), [&](const Finding& o) { return o.name == f.name; });
-        if (old == report.findings.end() || f.verdict == Finding::NotChecked) continue;
+        if (old == report.findings.end() || f.runsDisagree) continue;
+        if (f.verdict == Finding::NotChecked && !old->runsDisagree) continue;
         if (old->verdict != Finding::NotChecked && (old->verdict == Finding::Different || f.verdict != Finding::Different)) continue;
         *old = f;
         old->seedsFixed = any = true;

@@ -123,6 +123,9 @@ class Probe extends Node:
 	var arrived := []  # nodes that came into the tree since the last frame
 	var reads := {}  # values that draw random numbers when they are read
 	var steps := 0  # physics steps since the scene began
+	var late := 0  # with cfg.deal 3 and 4: frames so far in which something after the last _process drew numbers
+	var expected := -1  # the first number of that part, until it is over
+	var timers := {}  # with cfg.deal: how many timers had the same place in the tree
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
 	func _ready() -> void:
@@ -163,6 +166,9 @@ class Probe extends Node:
 			get_tree().physics_frame.connect(func(): steps += 1; deal("step", steps))
 			get_tree().process_frame.connect(func(): deal("frame", stretch(1)))
 			process_physics_priority = 0x7fffffff
+			for timer in get_tree().root.find_children("*", "Timer", true, false):
+				deal_timer(timer)
+			get_tree().node_added.connect(deal_timer)
 		# Last in every frame, so it sees what the game left behind.
 		process_priority = 0x7fffffff
 		process_mode = Node.PROCESS_MODE_ALWAYS
@@ -196,6 +202,39 @@ class Probe extends Node:
 			# Seeds that are close to each other give similar first numbers.
 			seed(hash([int(cfg.deal), part, number]) * 0x9E3779B97F4A7C1)
 
+	# What comes after the last _process: timers, tweens and calls that wait. In the first two deals
+	# the moment decides about the numbers. A chain of waits gets there later at slow rates, so in the
+	# other two it is how often something was drawn there before.
+	func deal_late() -> void:
+		if cfg.deal < 3:
+			deal("late", stretch())
+			return
+		deal("late", late)
+		expected = randi()
+		deal("late", late)
+
+	func late_over() -> void:
+		if expected >= 0 and randi() != expected:
+			late += 1
+		expected = -1
+
+	# A Timer goes off in another drawn frame at every rate, and between other nodes. So each
+	# time it does it begins with numbers of its own, before anything that waits for it.
+	func deal_timer(node: Node) -> void:
+		if not node is Timer or node.has_meta("rsframerate"):
+			return
+		node.set_meta("rsframerate", true)
+		var place := RegEx.create_from_string("@\\d+").sub(str(node.get_path()), "", true)
+		timers[place] = timers.get(place, 0) + 1
+		var part := "%s %d" % [place, timers[place]]
+		var times := [0]
+		var others: Array = node.timeout.get_connections()
+		for c in others:
+			node.timeout.disconnect(c.callable)
+		node.timeout.connect(func(): times[0] += 1; deal(part, times[0]))
+		for c in others:
+			node.timeout.connect(c.callable, c.flags)
+
 	# A timer that begins in a frame counts that one too, so it ends less than a frame before
 	# its time. That is mostly in the same frame of the slowest rate.
 	func stretch(ahead := 0) -> int:
@@ -214,6 +253,7 @@ class Probe extends Node:
 	# begins, so a change always waits until here. With cfg.scales it comes at the physics
 	# step where it came at the other rate, and not when the game asks for it.
 	func place_scale() -> void:
+		late_over()
 		deal("hits", steps)
 		if not is_processing():
 			return
@@ -425,7 +465,8 @@ class Probe extends Node:
 
 	func write_line() -> void:
 		var line := sample()
-		deal("late", stretch())
+		if cfg.deal > 0:
+			deal_late()
 		var now := t + float(shift) / fps
 		if is_processing() and now >= written:
 			out.store_line("rsfr t=%s frame=%d%s" % [JSON.stringify(now, "", false, true), n + shift, line])

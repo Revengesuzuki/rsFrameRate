@@ -177,7 +177,7 @@ bool findWaits(Finding& f, const std::vector<int>& rates, const std::vector<Seri
         longest = std::max(longest, *t);
         atLeast = std::max(atLeast, *t - 1.0 / rates[i]);
     }
-    if (atLeast > shortest + kSameMoment || longest < shortest * 1.02) return false;
+    if (atLeast > shortest + kSameMoment || longest < shortest * 1.01) return false;
     f.growth = Growth::Waits;
     f.changes = apart;
     return true;
@@ -663,28 +663,34 @@ bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<
 // Another rate only changed the order of the random numbers when nothing is left of the
 // difference as soon as every step has the same ones at every rate. A chance that is taken in
 // every drawn frame stays different. The value has to move, or it proves nothing.
-bool explainedByOrder(const std::string& name, const Config& config, const std::vector<Recording>& runs, double until) {
+bool agreesWhenDealt(const std::string& name, const Config& config, const std::vector<Recording>& runs, double until, int deal) {
     const Allowance& allow = config.allowanceFor(name);
-    int deals = 0;
-    for (; find(runs, config.reference, kDealt + deals); ++deals) {
-        std::vector<Series> series;
-        for (const int rate : config.rates) {
-            const Recording* run = find(runs, rate, kDealt + deals);
-            if (!run || !run->error.empty() || !run->values.contains(name)) return false;
-            Series s = run->values.at(name);
-            while (!s.empty() && s.back().t > until + kSameMoment) s.pop_back();
-            if (s.empty()) return false;
-            series.push_back(allow.period > 0 ? unwrap(std::move(s), allow.period) : std::move(s));
-        }
-        const Recording& reference = *find(runs, config.reference, kDealt + deals);
-        const auto ref = static_cast<std::size_t>(std::find(config.rates.begin(), config.rates.end(), config.reference) - config.rates.begin());
-        if (spanOf(series[ref]).size() == 0) return false;
-        for (std::size_t i = 0; i < series.size(); ++i)
-            if (i != ref && firstDeparture(series[i], config.rates[i], series[ref], config.reference, allow,
-                                           magnitudeOf(name, reference), reference.timeScales))
-                return false;
+    std::vector<Series> series;
+    for (const int rate : config.rates) {
+        const Recording* run = find(runs, rate, kDealt + deal);
+        if (!run || !run->error.empty() || !run->values.contains(name)) return false;
+        Series s = run->values.at(name);
+        while (!s.empty() && s.back().t > until + kSameMoment) s.pop_back();
+        if (s.empty()) return false;
+        series.push_back(allow.period > 0 ? unwrap(std::move(s), allow.period) : std::move(s));
     }
-    return deals > 0;
+    const Recording& reference = *find(runs, config.reference, kDealt + deal);
+    const auto ref = static_cast<std::size_t>(std::find(config.rates.begin(), config.rates.end(), config.reference) - config.rates.begin());
+    if (spanOf(series[ref]).size() == 0) return false;
+    for (std::size_t i = 0; i < series.size(); ++i)
+        if (i != ref && firstDeparture(series[i], config.rates[i], series[ref], config.reference, allow,
+                                       magnitudeOf(name, reference), reference.timeScales))
+            return false;
+    return true;
+}
+
+// There are two ways to deal, and two deals of each. Both deals of one way have to agree.
+bool explainedByOrder(const std::string& name, const Config& config, const std::vector<Recording>& runs, double until) {
+    for (const int first : {0, 2})
+        if (agreesWhenDealt(name, config, runs, until, first) &&
+            (!find(runs, config.reference, kDealt + first + 1) || agreesWhenDealt(name, config, runs, until, first + 1)))
+            return true;
+    return false;
 }
 
 // The scene changes that two runs have in common, one by one.

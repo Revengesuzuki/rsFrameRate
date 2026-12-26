@@ -209,7 +209,7 @@ std::string asText(const Report& r) {
     for (const auto& f : r.findings) {
         switch (f.verdict) {
             case Finding::Different: addDifferent(out, r, f); break;
-            case Finding::NotChecked: out += "NOT CHECKED  " + f.name + ": " + f.reason + "\n"; break;
+            case Finding::NotChecked: out += "NOT CHECKED  " + f.name + (f.seedsFixed ? " (seeds fixed)" : "") + ": " + f.reason + "\n"; break;
             case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
             case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
         }
