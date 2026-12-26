@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Eight small games, each with known frame rate mistakes put in one at a time. Checks
+// Small games, each with known frame rate mistakes put in one at a time. Checks
 // whether the hint in the report describes the mistake. Started by hand, not by ctest:
 //
-//     GODOT=/path/to/godot hint_games path/to/rsframerate [first game] [last game]
+//     GODOT=/path/to/godot hint_games path/to/rsframerate [first game] [last game] [clean]
+//
+// With "clean" only the games without a mistake are played.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -21,12 +23,13 @@ namespace {
 // Names from the JSON report. A mistake can have two right hints, and "" is no hint.
 const std::string kWithRate = "with rate", kAgainst = "against rate", kShrinks = "shrinks with frame time",
                   kWaits = "waits for frames", kLate = "one late event", kOnce = "one-time change", kOnceDelta = "one-time change with delta",
-                  kWithin = "within a frame";
+                  kWithin = "within a frame", kSeveral = "several events";
 
 struct Mistake {
     std::string name, from, to, watch;
     std::vector<std::string> right;
     std::string allow = "";
+    std::string drawn = "";  // what goes into _process
 };
 
 struct Game {
@@ -216,9 +219,9 @@ func _process(delta: float) -> void:
 )", "ball paddle spin points tired",
      {{"paddle per drawn frame", "240.0 * delta", "240.0 * 0.0", "paddle", {kWithRate}},
       {"spin with the frame's delta", "spin += 2.0 * delta", "spin += 2.0 * get_process_delta_time()", "spin", {kAgainst}},
-      {"ball in drawn frames", "\troll(delta)\n\tpaddle", "\tpaddle", "ball", {kShrinks, kLate, ""}, "ball = 1% 1 frame\n"},
+      {"ball in drawn frames", "\troll(delta)\n\tpaddle", "\tpaddle", "ball", {kShrinks, kLate, kSeveral, ""}, "ball = 1% 1 frame\n"},
       {"ball waits for a frame at each wall", "\tpass\n\nfunc _process", "\tvar old := way\n\tway = 0.0\n\tfor i in 3: await get_tree().process_frame\n\tway = old\n\nfunc _process",
-       "ball", {kShrinks, ""}},
+       "ball", {kShrinks, kSeveral, ""}},
       {"spin jumps times delta at the first wall", "\tpass\n\nfunc _process",
        "\tif points == 1: spin += 60.0 * get_process_delta_time()\n\nfunc _process", "spin", {kOnceDelta}},
       {"tired with delta twice", "\tpass\n", "\ttired += 60.0 * delta * delta\n", "tired", {kAgainst, kShrinks}}}},
@@ -332,10 +335,229 @@ func _process(delta: float) -> void:
       {"load grows with the frame's delta", "load_kg += 8.0 * delta", "load_kg += 8.0 * get_process_delta_time()", "load_kg", {kAgainst}},
       {"load jumps times delta on the second call", "\tbell += 1\n", "\tbell += 1\n\tif bell == 2: load_kg += 300.0 * get_process_delta_time()\n", "load_kg", {kOnceDelta}},
       {"load counts drawn frames", "\tpass\n", "\tload_kg = maxf(load_kg, 0.2 * Engine.get_process_frames())\n", "load_kg", {kWithRate, ""}}}},
+
+    // From here on they were written for the version after 0.2.9.
+    {"tower", "", R"(extends Node2D
+var angle := 0.0
+var goal := 2.0
+var charge := 0.0
+var shots := 0
+var smoke := 0.0
+var enemy := 0.0
+var hp := 100.0
+var burning := false
+
+func _physics_process(delta: float) -> void:
+	enemy += 70.0 * delta
+	angle = move_toward(angle, goal, 0.8 * delta)
+	load_gun(delta)
+	smoke = move_toward(smoke, 0.0, 0.4 * delta)
+	if enemy > 50.0: burning = true
+	if burning: hp -= 12.0 * delta
+
+func load_gun(delta: float) -> void:
+	charge += delta
+	if charge >= 0.2999:
+		charge -= 0.3
+		shoot()
+
+func shoot() -> void:
+	shots += 1
+	smoke += 0.5
+
+func _process(delta: float) -> void:
+	pass
+)", "angle shots smoke enemy hp",
+     {{"turret turns per drawn frame", "goal, 0.8 * delta)", "goal, 0.0)", "angle", {kWithRate}, "", "\tangle = move_toward(angle, goal, 0.013)\n"},
+      {"gun loads in drawn frames from zero", "\tload_gun(delta)\n\tsmoke", "\tsmoke", "shots", {kWaits, kShrinks}, "",
+       "\tcharge += delta\n\tif charge >= 0.3:\n\t\tcharge = 0.0\n\t\tshoot()\n"},
+      {"fire burns with the frame's delta", "12.0 * delta", "12.0 * get_process_delta_time()", "hp", {kAgainst}},
+      {"smoke fades by a factor per drawn frame", "0.4 * delta)", "0.0)", "smoke", {kWithRate, ""}, "", "\tsmoke *= 0.98\n"},
+      {"every shot pushes the enemy back times delta", "\tsmoke += 0.5\n", "\tsmoke += 0.5\n\tenemy -= 300.0 * get_process_delta_time()\n", "enemy",
+       {kShrinks, kAgainst}},
+      {"fire starts after more than 20 drawn frames", "burning = true", "pass", "hp", {kShrinks}, "",
+       "\tif enemy > 50.0:\n\t\tshots += 1\n\t\tif shots > 25: burning = true\n"}}},
+
+    {"fisher", "1/2 = press fire\n5/2 = release fire\n1 = press jump\n7/6 = release jump\n", R"(extends Node2D
+var line := 0.0
+var time := 0.0
+var fish := 0.0
+var tension := 0.0
+var bait := 5.0
+
+func _physics_process(delta: float) -> void:
+	time += delta
+	fish = 40.0 * sin(time * 2.0)
+	tension += (absf(fish) - tension) * 4.0 * delta
+	if Input.is_action_pressed("fire"): line += 55.0 * delta
+	bait -= 0.6 * delta
+	if Input.is_action_just_pressed("jump"): yank()
+
+func yank() -> void:
+	line += 25.0
+
+func _process(delta: float) -> void:
+	pass
+)", "line fish tension bait",
+     {{"tension smoothed per drawn frame", "* 4.0 * delta", "* 0.0", "tension", {kWithRate, ""}, "", "\ttension = lerpf(tension, absf(fish), 0.07)\n"},
+      {"fish swims by the drawn frame", "\ttime += delta\n", "", "fish", {kWithRate, ""}, "", "\ttime += 0.0166\n"},
+      {"reel with delta twice", "line += 55.0 * delta", "pass", "line", {kAgainst}, "",
+       "\tif Input.is_action_pressed(\"fire\"): line += 3300.0 * delta * delta\n"},
+      {"yank times delta", "line += 25.0", "line += 1500.0 * get_process_delta_time()", "line", {kOnceDelta}},
+      {"bait lost per drawn frame", "0.6 * delta", "0.0", "bait", {kWithRate}, "", "\tbait -= 0.01\n"}}},
+
+    {"lander", "1/2 = press jump\n3/2 = release jump\n1 = press left\n5/2 = release left\n", R"(extends Node2D
+var height := 60.0
+var up := 0.0
+var fuel := 30.0
+var tilt := 0.0
+var dust := 0.0
+var landed := 0
+
+func _physics_process(delta: float) -> void:
+	fly(delta)
+	if Input.is_action_pressed("jump"): fuel -= 9.0 * delta
+	tilt += Input.get_axis("left", "right") * 1.2 * delta
+	if landed > 0: dust += 5.0 * delta
+
+func fly(delta: float) -> void:
+	up -= 60.0 * delta
+	if Input.is_action_pressed("jump"): up += 90.0 * delta
+	height += up * delta
+	if height <= 0.0: touch()
+
+func touch() -> void:
+	height = 0.0
+	up = 0.0
+	landed += 1
+
+func _process(delta: float) -> void:
+	pass
+)", "height fuel tilt dust",
+     {{"flight in drawn frames", "\tfly(delta)\n\tif", "\tif", "height", {kShrinks, ""}, "height = 0.5% 1 frame\n", "\tfly(delta)\n"},
+      {"fuel per drawn frame", "fuel -= 9.0 * delta", "pass", "fuel", {kWithRate}, "", "\tif Input.is_action_pressed(\"jump\"): fuel -= 0.15\n"},
+      {"tilt with the frame's delta", "1.2 * delta", "1.2 * get_process_delta_time()", "tilt", {kAgainst}},
+      {"gust per drawn frame", "\tpass\n", "\theight += 0.1\n", "height", {kWithRate, ""}},
+      {"dust with delta twice", "dust += 5.0 * delta", "pass", "dust", {kAgainst}, "", "\tif landed > 0: dust += 300.0 * delta * delta\n"}}},
+
+    {"snake", "", R"(extends Node2D
+var head := 0
+var wait := 0.0
+var length := 3
+var hunger := 0.0
+var crawl := 0.0
+var glow := 0.0
+var held := 0
+
+func _physics_process(delta: float) -> void:
+	step(delta)
+	hunger += 2.0 * delta
+	if held <= 0: crawl += 45.0 * delta
+	glow += 0.9 * delta
+	eat()
+
+func step(delta: float) -> void:
+	wait += delta
+	if wait >= 0.1499:
+		wait -= 0.15
+		move()
+
+func move() -> void:
+	head += 10
+
+func eat() -> void:
+	if length == 3 and absf(crawl - 70.0) < 0.4: length = 4
+
+func _process(delta: float) -> void:
+	pass
+)", "head length hunger crawl glow",
+     {{"steps after timers that start again", "\tstep(delta)\n", "", "head", {kWaits, kShrinks}, "", "\twait += delta\n\tif wait >= 0.15:\n\t\twait = 0.0\n\t\tmove()\n"},
+      {"a step every nine drawn frames", "\tstep(delta)\n", "", "head", {kWithRate}, "", "\tif Engine.get_process_frames() % 9 == 0: move()\n"},
+      {"hunger with the frame's delta", "2.0 * delta", "2.0 * get_process_delta_time()", "hunger", {kAgainst}},
+      {"crawl rests for three drawn frames at some steps", "\thead += 10\n", "\thead += 10\n\tif head % 40 == 0: held = 3\n", "crawl", {kSeveral, kShrinks, ""}, "",
+       "\theld -= 1\n"},
+      {"glow grows per drawn frame", "0.9 * delta", "0.0", "glow", {kWithRate}, "", "\tglow += 0.015\n"},
+      {"food only seen in drawn frames", "\teat()\n", "", "length", {kOnce}, "", "\teat()\n"}}},
+
+    {"tycoon", "1 = press fire\n7/6 = release fire\n", R"(extends Node2D
+var money := 50.0
+var loan := 100.0
+var served := 0
+var wait := 0.0
+var queue := 0.0
+var fame := 1.0
+
+func _physics_process(delta: float) -> void:
+	money += 6.0 * delta
+	loan += loan * 1.2 * delta
+	queue += 3.0 * delta
+	fame += 0.2 * delta
+	wait += delta
+	if wait >= 0.1999:
+		wait -= 0.2
+		serve()
+	if Input.is_action_just_pressed("fire"): sell()
+
+func serve() -> void:
+	served += 1
+
+func sell() -> void:
+	money += 40.0
+
+func _process(delta: float) -> void:
+	pass
+)", "money loan served queue fame",
+     {{"interest in drawn frames", "\tloan += loan * 1.2 * delta\n", "", "loan", {kShrinks}, "", "\tloan += loan * 1.2 * delta\n"},
+      {"interest by a factor per drawn frame", "\tloan += loan * 1.2 * delta\n", "", "loan", {kWithRate, ""}, "", "\tloan *= 1.02\n"},
+      {"tips times delta for each customer", "\tserved += 1\n", "\tserved += 1\n\tmoney += 120.0 * get_process_delta_time()\n", "money", {kShrinks, kAgainst}},
+      {"queue grows per drawn frame", "3.0 * delta", "0.0", "queue", {kWithRate}, "", "\tqueue += 0.05\n"},
+      {"fame with delta twice", "0.2 * delta", "0.0", "fame", {kAgainst}, "", "\tfame += 12.0 * delta * delta\n"},
+      {"the sale is worth more at some rates", "money += 40.0", "money += 40.0 if get_process_delta_time() < 0.03 else 34.0", "money", {kOnce}}}},
+
+    {"ghost", "1/2 = press right\n5/2 = release right\n", R"(extends Node2D
+var x := 0.0
+var way := 1.0
+var rest := 0.0
+var turns := 0
+var fear := 0.0
+var alpha := 1.0
+var player := 0.0
+
+func _physics_process(delta: float) -> void:
+	walk(delta)
+	fear += 2.5 * delta
+	alpha -= alpha * 0.8 * delta
+	player += Input.get_axis("left", "right") * 80.0 * delta
+
+func walk(delta: float) -> void:
+	if rest > 0.0:
+		rest -= delta
+		return
+	x += 90.0 * way * delta
+	if absf(x) > 45.1: turn()
+
+func turn() -> void:
+	x = 45.0 * signf(x)
+	way = -way
+	turns += 1
+	rest = 0.0999
+
+func _process(delta: float) -> void:
+	pass
+)", "x fear alpha player",
+     {{"rest ends with a timer", "\trest = 0.0999\n", "\trest = 99.0\n\tawait get_tree().create_timer(0.1).timeout\n\trest = 0.0\n", "x", {kSeveral, kShrinks, ""}, "x = 1% 1 frame\n"},
+      {"walk in drawn frames", "\twalk(delta)\n", "", "x", {kSeveral, kShrinks, ""}, "x = 1% 1 frame\n", "\twalk(delta)\n"},
+      {"fear near the wall per drawn frame", "\tpass\n", "\tif absf(x) > 30.0: fear += 0.05\n", "fear", {kWithRate, ""}},
+      {"ghost fades by a factor per drawn frame", "alpha * 0.8 * delta", "0.0", "alpha", {kWithRate, ""}, "", "\talpha *= 0.99\n"},
+      {"fright times delta at the second turn", "\tturns += 1\n", "\tturns += 1\n\tif turns == 2: fear += 90.0 * get_process_delta_time()\n", "fear", {kOnceDelta}},
+      {"player walks with the frame's delta", "80.0 * delta", "80.0 * get_process_delta_time()", "player", {kAgainst}},
+      {"player stops for six drawn frames at each turn", "\tturns += 1\n", "\tturns += 1\n\tset_physics_process(false)\n\tfor i in 6: await get_tree().process_frame\n\tset_physics_process(true)\n",
+       "player", {kSeveral, kShrinks, ""}}}},
 };
 
 // What a mistake moves out of a physics step has to go on in the drawn frame.
 std::string drawnPart(const Game& game, const Mistake& m) {
+    if (!m.drawn.empty()) return m.drawn;
     const std::string call = game.name == "platformer" ? (m.name == "jump in drawn frames" ? "move(delta)"
                                                           : m.name == "camera per drawn frame" ? "camera = lerpf(camera, x, 0.1)"
                                                           : m.name == "coin only seen in drawn frames" ? "collect()" : "")
@@ -417,7 +639,7 @@ std::vector<std::string> play(const std::string& tool, const std::string& godot,
 int main(int argc, char** argv) {
     const char* godot = std::getenv("GODOT");
     if (argc < 2 || !godot) {
-        std::puts("usage: GODOT=/path/to/godot hint_games path/to/rsframerate [first game] [last game]");
+        std::puts("usage: GODOT=/path/to/godot hint_games path/to/rsframerate [first game] [last game] [clean]");
         return 2;
     }
     const std::string tool = fs::absolute(argv[1]).string();
@@ -441,6 +663,7 @@ int main(int argc, char** argv) {
         for (const auto& line : clean)
             if (field(line, "verdict") != "same" && field(line, "verdict") != "still")
                 std::printf("%s without a mistake: %s\n", game.name.c_str(), line.c_str()), ++alarms;
+        if (argc > 4) continue;
         for (const Mistake& m : game.mistakes) {
             const auto lines = play(tool, godot, dir, game, mistaken(game, m), m.watch, m.allow);
             const std::string line = lines.empty() ? "" : lines.front(), verdict = field(line, "verdict");

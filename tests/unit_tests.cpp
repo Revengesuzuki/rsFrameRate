@@ -383,8 +383,33 @@ void testOneLateEvent() {
         for (const int way : {-1, 1}) {
             const double lost = way * (early == 30 ? 0.05 : 0.03);  // one alone is allowed
             const auto f = only([&](double t, int rate) { return ball(steps(t) / 60, 0.06 + (rate == early ? lost : 0)); });
-            CHECK(f.growth == Growth::Unclear);
+            CHECK(f.growth == Growth::Several && f.eventRate == early && std::abs(std::abs(f.delay) - std::abs(lost)) < 0.006);
+            CHECK(f.moments.size() >= 2 && f.moments.size() <= 3 && (f.delay > 0) == (way > 0));
+            CHECK(std::all_of(f.moments.begin(), f.moments.end(), [&](double m) { return std::abs(std::remainder(m - 0.7, 1.4)) < 0.3; }));
         }
+    // The same ball with a wrong speed loses its time everywhere, not at the walls.
+    for (const double speed : {0.9, 0.95, 1.05, 1.1}) {
+        const auto f = only([&](double t, int rate) { return ball(steps(t) / 60 * (rate == 240 ? speed : 1), 0.06); });
+        CHECK(f.growth != Growth::Several);
+    }
+    // A walk with a stop in it: one stop is not several.
+    const auto stops = [&](int most, int rate, double lost) {
+        return only([=](double t, int at) {
+            double x = 0, left = t;
+            for (int k = 0; k < 4; ++k) {
+                const double way = std::min(left, 0.6);
+                x += 200 * way;
+                left = std::max(0.0, left - way - (k < most ? 0.1 + (at == rate ? lost : 0) : 0));
+            }
+            return x + 200 * left;
+        });
+    };
+    CHECK(stops(1, 240, 0.09).growth != Growth::Several);
+    const auto three = stops(3, 240, 0.03);
+    CHECK(three.growth == Growth::Several && three.moments.size() == 3 && three.delay > 0);
+    Report several;
+    several.findings = {three};
+    CHECK(has(asJson(several, "x"), "\"growth\":\"several events\"") && has(asText(several), "ms behind at about 0.7, "));
 
     // Mistakes that also end in a constant distance, but don't come from one event.
     const auto c = basic();
