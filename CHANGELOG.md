@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.5 - 26 December 2026
+
+- `scan` also lists nodes that appear after the first frame, such as enemies and shots.
+- A value that belongs to a node that appears later, and then stands still at another place
+  at every rate, is `DIFFERENT`. It was `NOT CHECKED`.
+- A value that changes in the last two frames of a scenario is no longer a finding when
+  another rate would have changed it one or two frames later.
+- After a level restart the report also names one event a frame early or late when the
+  player only walks for a moment afterwards. It used to name a hit or a collision, and
+  could give a wrong time.
+- A difference that shrinks with the length of a frame can also come from an action that
+  waits for the next frame again and again. The report says so.
+
 ## 0.2.4 - 26 December 2026
 
 - When two runs of a Godot scenario disagree, the report says if random numbers are the

@@ -123,8 +123,9 @@ player = Player:position
 ```
 
 Take the lines that matter to a player and leave out the rest. A scan never fails
-because of what it finds, since many of those differences are harmless. It only lists
-nodes that are there in the first frame. An enemy that appears later is missing.
+because of what it finds, since many of those differences are harmless. Nodes
+that appear later are listed too. When several have the same name, only the first one
+is, because Godot gives the others a name like `@Enemy@2`.
 
 ## An Unreal game
 
@@ -173,7 +174,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.4
+- uses: Revengesuzuki/rsFrameRate@v0.2.5
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -241,12 +242,13 @@ moved. `--json FILE` writes the same results for scripts.
 - Linux x64 (Ubuntu 24.04), GCC 13, with Godot 4.3, 4.5 and 4.8.
 - C++ games: the example here, and Extreme Tux Racer and Chromium B.S.U. with a
   small patch that gives them a fixed step.
-- 159 scenarios in 150 open source Godot projects, with hand-picked values and the
-  default allowance. 116 had no finding. In 29 the code really depends on the frame
-  rate. Three were false alarms, see the limits below. Ten could not be checked, seven
+- 204 scenarios in 195 open source Godot projects, with hand-picked values and the
+  default allowance. 150 had no finding. In 37 the code really depends on the frame
+  rate. Four were false alarms, see the limits below. Twelve could not be checked, seven
   of them because of random numbers, and in one nothing moved.
-- 65 frame rate mistakes put into copies of those projects on purpose. 64 were found. The
-  last one sent a value to infinity, and that run was `NOT CHECKED`.
+- 116 frame rate mistakes put into copies of those projects on purpose. 114 were found.
+  The other two were `NOT CHECKED`: one sent a value to infinity, and one only mattered
+  while the game started.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
