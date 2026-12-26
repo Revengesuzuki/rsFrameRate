@@ -229,6 +229,27 @@ commit with this plan.
 - **Good enough:** no wrong `SAME`, at least 9 of 10 findings with fixed seeds right, and at least half of the
   values that should get an answer get `SAME`. This is counted for each version.
 
+What came out:
+
+- Of the first 800 names 439 have no license, 89 are too large and 112 have no shake that draws global numbers in drawn
+  frames, only one with noise or a generator of its own for example. In 38 no scene that can be played has both
+  the shake and something random that moves. 11 projects count, so all of them were used. The SHA-256 of their scenarios in a row, with `%s` as the
+  folder of the project, is `82dc47b97abf5f60e4d2f04fc54ab85f4da6706e976ce5ef84280e06c7cc96f5`.
+- **The goal was missed by both versions.** Nine values in five projects should get an answer, and none got one. There was
+  no `SAME` at all, so also no wrong one, and no finding with fixed seeds.
+- **Why:** four of the five draw numbers when something ends that waits. In three a `Timer` node goes off, which happens
+  between the nodes, and the drawn frame it falls into has another number at every rate. In the fourth one waits follow each
+  other, and each one takes up to a frame longer.
+- **Two changes** came out of that. Every time a `Timer` goes off, it begins with numbers of its own. And there
+  is a second way to deal, with two deals of its own, in which what comes after the last `_process` goes by the order and not
+  by the time. With both, six of the nine values are `SAME`, and all six are right. The other three are in a game
+  with bots that decide in drawn frames. These projects are not new any more.
+- **The sentence** about numbers in every drawn frame came in six projects and was right in all of them.
+- **Made-up games:** four chances that are taken in drawn frames or after them, with 12 seeds each, were never `SAME`.
+
+**The other half,** planned before its first run: the 396 names that are left, with the same rules, and the program from the
+commit with this text next to 0.2.9. All projects that count are used. Good enough is the same as above.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -306,6 +327,27 @@ it, so they say nothing about it.
   themselves can be corrected, and each correction is written down.
 - **Good enough:** as before. At least 9 of 10 hints are right, and at least 8 of 10 mistakes of a kind that has a
   hint get one.
+
+What came out:
+
+| | New games, played once |
+|---|---|
+| Mistakes | 35 |
+| Right hint | 30 |
+| Wrong hint | 0 |
+| No hint, and the report has a sentence for it | 1 |
+| No hint, and that is fine | 2 |
+| Not found | 2 |
+
+- Nothing was found in the games without a mistake. **Both goals were reached:** 30 of 30 hints are right, and one of the
+  mistakes with a hint of its own got none.
+- **The new hint** came twice and was right both times, for a ghost that rests or turns at each wall.
+- **No hint:** a gun that loads in drawn frames and starts again from zero. 0.3 s are a whole number of frames at all rates but
+  144, where it takes 1.9% longer, and the hint needed 2%. Now it needs 1%.
+- **Not found:** a flight and an interest rate that are calculated in drawn frames. Both stay inside the two frames that are
+  allowed. That is a mistake in the games, not in the tool.
+- The first eight games again, with that change: 49 right hints, none wrong and none missing. Two lists of right hints
+  got longer by the new one, because a ball that turns around at a wall loses up to a frame there.
 
 ### Sixth group
 
@@ -672,6 +714,9 @@ time in physics code, and a fixed step in every frame.
 - A new seed at every physics step mixes up the numbers of timers, which fall into different steps
   at different rates. So it is only used as proof in runs of its own, and only when nothing is left of a
   difference. What differs there is not a finding.
+- Two ways to deal are not two chances for a wrong `SAME`: each has to agree at all rates in two deals of its own.
+- What draws numbers in every drawn frame can't be dealt by the order, because then the count of frames would matter. So only
+  the part after the last `_process` goes by the order, and only when it draws anything.
 - In a drawn frame the seed belongs to the stretch of time that one frame of the slowest rate takes.
   A timer mostly ends in the same stretch at every rate.
 - Godot takes `Engine.time_scale` for delta when a frame begins, before any script runs.
@@ -763,12 +808,7 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. A result for the hints with new games. The eight games are used up.
-3. A value that loses a little at several moments has no hint of its own, only no wrong one.
-4. The deals in games with a camera shake that were not used to build them. Timers that end in
-   another step still get other numbers.
-5. A game that calls `randomize()` could be compared with the deals too, because they set the global
-   seed themselves. That is not tried yet.
+2. The other half of the games with a camera shake, see above.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
