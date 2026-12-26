@@ -119,25 +119,67 @@ std::optional<double> powerOf(const std::vector<int>& rates, const std::vector<d
     return slope;
 }
 
-// Do the values lie on a line over the frame time, so that they meet somewhere
-// as the rate goes up? A step that is right but coarse behaves like that.
-// `tolerance` is a share of the distance between the lowest and the highest value.
-bool shrinksWithFrameTime(const std::vector<int>& rates, const std::vector<double>& v, double tolerance) {
-    const double n = static_cast<double>(rates.size());
+// Do the values lie on a line over `x`? `tolerance` is a share of the distance between the
+// lowest and the highest value.
+bool onLine(const std::vector<double>& x, const std::vector<double>& v, double tolerance) {
+    const auto n = static_cast<double>(v.size());
     double mx = 0, my = 0, xy = 0, xx = 0;
     for (std::size_t i = 0; i < v.size(); ++i) {
-        mx += 1.0 / rates[i] / n;
+        mx += x[i] / n;
         my += v[i] / n;
     }
     for (std::size_t i = 0; i < v.size(); ++i) {
-        xy += (1.0 / rates[i] - mx) * (v[i] - my);
-        xx += (1.0 / rates[i] - mx) * (1.0 / rates[i] - mx);
+        xy += (x[i] - mx) * (v[i] - my);
+        xx += (x[i] - mx) * (x[i] - mx);
     }
     const auto [low, high] = std::minmax_element(v.begin(), v.end());
     const double spread = *high - *low;
     if (spread <= 0) return false;
     for (std::size_t i = 0; i < v.size(); ++i)
-        if (std::abs(v[i] - my - xy / xx * (1.0 / rates[i] - mx)) > tolerance * spread) return false;
+        if (std::abs(v[i] - my - xy / xx * (x[i] - mx)) > tolerance * spread) return false;
+    return true;
+}
+
+// On a line over the frame time the values meet somewhere as the rate goes up. A step that
+// is right but coarse behaves like that.
+bool shrinksWithFrameTime(const std::vector<int>& rates, const std::vector<double>& v, double tolerance) {
+    std::vector<double> frame;
+    for (const int rate : rates) frame.push_back(1.0 / rate);
+    return onLine(frame, v, tolerance);
+}
+
+// A value that goes up or down in equal steps: the mean time between two of them.
+std::optional<double> timeBetweenSteps(const Series& s) {
+    double first = 0, last = 0, size = 0;
+    int steps = 0;
+    for (std::size_t i = 1; i < s.size(); ++i) {
+        const double change = s[i].v - s[i - 1].v;
+        if (change == 0) continue;
+        if (steps == 0) first = s[i].t, size = change;
+        else if (std::abs(change - size) > 1e-6 * std::abs(size)) return std::nullopt;
+        last = s[i].t;
+        ++steps;
+    }
+    if (steps < 4) return std::nullopt;
+    return (last - first) / (steps - 1);
+}
+
+// A cooldown or a timer that only counts in the next frame takes up to one frame longer than
+// it should, every time. One and the same wait has to explain the steps at every rate.
+bool findWaits(Finding& f, const std::vector<int>& rates, const std::vector<Series>& runs) {
+    std::vector<double> apart;
+    double shortest = 1e300, longest = 0, atLeast = 0;
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const auto t = timeBetweenSteps(runs[i]);
+        if (!t || *t < 1.5 / rates[i]) return false;  // in every frame, so it only moves
+        apart.push_back(*t);
+        shortest = std::min(shortest, *t);
+        longest = std::max(longest, *t);
+        atLeast = std::max(atLeast, *t - 1.0 / rates[i]);
+    }
+    if (atLeast > shortest + kSameMoment || longest < shortest * 1.02) return false;
+    f.growth = Growth::Waits;
+    f.changes = apart;
     return true;
 }
 
@@ -265,25 +307,41 @@ void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& 
         end = std::min(end, s.back().t);
     }
     const double step = std::max(2.0 / rates.front(), (end - begin) / 30);
-    Growth current = Growth::Unclear;
-    int streak = 0;
-    for (double t = begin; t + step <= end + kSameMoment; t += step) {
-        std::vector<double> change;
-        for (const auto& s : runs) change.push_back(valueAt(s, t + step) - valueAt(s, t));
-        const auto p = powerOf(rates, change);
-        Growth g = Growth::Unclear;
-        if (p && std::abs(*p - 1) < 0.15) g = Growth::WithRate;
-        if (p && std::abs(*p + 1) < 0.15) g = Growth::AgainstRate;
-        streak = g != Growth::Unclear && g == current ? streak + 1 : 1;
-        current = g;
-        if (g != Growth::Unclear && streak == 3) {
+    // `length` is that of one of the three stretches. A part that is the same at every rate
+    // hides the proportion, but the changes are still on a line over the rate.
+    const auto follows = [&](double length, bool partly) {
+        Growth current = Growth::Unclear;
+        int streak = 0;
+        const std::vector<double> x(rates.begin(), rates.end());
+        for (double t = begin; t + length <= end + kSameMoment; t += length) {
+            std::vector<double> change;
+            for (const auto& s : runs) change.push_back(valueAt(s, t + length) - valueAt(s, t));
+            Growth g = Growth::Unclear;
+            if (partly) {
+                // Less than that comes from frames that end a little before or after `t`.
+                const double all = change.back() - change.front();
+                const bool enough = std::abs(all) > std::max(f.at.allowed / 2, 0.2 * std::abs(change.front()));
+                if (enough && onLine(x, change, 0.1)) g = Growth::WithRate;
+            } else if (const auto p = powerOf(rates, change)) {
+                if (std::abs(*p - 1) < 0.15) g = Growth::WithRate;
+                if (std::abs(*p + 1) < 0.15) g = Growth::AgainstRate;
+            }
+            streak = g != Growth::Unclear && g == current ? streak + 1 : 1;
+            current = g;
+            if (g == Growth::Unclear || streak < 3) continue;
             f.growth = g;
-            f.from = t - 2 * step;
-            f.to = t + step;
+            f.partly = partly;
+            f.from = t - 2 * length;
+            f.to = t + length;
             for (const auto& s : runs) f.changes.push_back(valueAt(s, f.to) - valueAt(s, f.from));
-            return;
+            return true;
         }
-    }
+        return false;
+    };
+    // The order matters: a plain proportion says more than a line.
+    if (follows(step, false) || findWaits(f, rates, runs)) return;
+    // A counter needs more time than a tenth of a second to show how fast it is.
+    if (follows(step, true) || follows((end - begin) / 4, true)) return;
 
     findOneEvent(f, config, runs, ref);
 
@@ -292,6 +350,22 @@ void measureGrowth(Finding& f, const Config& config, const std::vector<Series>& 
     const double tolerance = f.growth == Growth::Unclear ? 0.1 : 0.03;
     // Smoothing by a fixed factor fits for a moment too, so most of the run has to.
     int apart = 0, fits = 0;
+    // After a wait for a number of frames all runs go on at the same speed, so that the
+    // distances are on a line and stay as they are.
+    double settled = end;
+    std::vector<double> atEnd;
+    for (const auto& s : runs) atEnd.push_back(valueAt(s, end) - valueAt(runs[ref], end));
+    if (f.growth == Growth::Unclear && shrinksWithFrameTime(rates, atEnd, 0.03)) {
+        const auto [low, high] = std::minmax_element(atEnd.begin(), atEnd.end());
+        const auto same = [&](double t) {
+            for (std::size_t i = 0; i < runs.size(); ++i)
+                if (std::abs(valueAt(runs[i], t) - valueAt(runs[ref], t) - atEnd[i]) > 0.05 * (*high - *low)) return false;
+            return true;
+        };
+        while (settled - step >= begin && same(settled - step)) settled -= step;
+        const bool moves = std::abs(valueAt(runs[ref], end) - valueAt(runs[ref], settled)) > *high - *low;
+        if (moves && end - settled >= (end - f.at.t) / 4) return void(f.growth = Growth::Shrinks);
+    }
     for (double t = f.at.t; t <= end + kSameMoment; t += step) {
         std::vector<double> v;
         for (const auto& s : runs) v.push_back(valueAt(s, t));

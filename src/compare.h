@@ -32,6 +32,7 @@ enum class Growth {
     WithRate,     // change per second is proportional to the frame rate
     AgainstRate,  // inversely proportional
     Shrinks,      // the difference is proportional to the frame time
+    Waits,        // it changes in equal steps, and the time between them is rounded up to whole frames
     // The distance to the reference changes in one place and then stays:
     Late,            // by no more than one frame earlier or later explains
     Once,            // by more than that
@@ -57,7 +58,8 @@ struct Finding {
 
     Growth growth = Growth::Unclear;
     double from = 0, to = 0;      // the stretch the growth was measured on
-    std::vector<double> changes;  // one per rate over that stretch
+    std::vector<double> changes;  // one per rate over that stretch. For Waits the time between two steps
+    bool partly = false;          // for WithRate: a part of the change is the same at every rate
 
     // For Late and Once at `rate`: `from` is the moment, `offset` the distance after it.
     double offset = 0;

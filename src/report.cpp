@@ -53,11 +53,16 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
                std::to_string(r.reference) + " FPS gets around that moment is " + word(f.at.nearest) +
                ", and " + word(f.at.allowed) + " is allowed.\n";
     }
-    if (f.growth == Growth::Shrinks) {
+    if (f.growth == Growth::Waits) {
+        out += row("s for a step", words(f.changes));
+        out += "    It changes in equal steps, and the time between two of them is up to one frame too\n"
+               "    long. That is what a cooldown or a timer looks like that only starts again in the\n"
+               "    next frame. Carry the rest over, or count in _physics_process.\n";
+    } else if (f.growth == Growth::Shrinks) {
         out += "    The difference shrinks with the length of a frame. That is what delta time in\n"
                "    a simple step-by-step calculation looks like, or an action that waits for the\n"
-               "    next frame again and again. If it is small enough for your game, allow it\n"
-               "    under [allow].\n";
+               "    next frame again and again. So does a part that is multiplied by delta time\n"
+               "    once too often. If it is small enough for your game, allow it under [allow].\n";
     } else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta) {
         out += "    From about " + times(f.from, 1) + " s on it is " + word(std::abs(f.offset)) +
                (f.offset > 0 ? " higher" : " lower") + " at " + std::to_string(f.rate) + " FPS, and that stays so.\n";
@@ -77,8 +82,10 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
                times(with ? ratio : 1 / ratio) + " times as much at " +
                std::to_string(with ? r.rates.back() : r.rates.front()) + " FPS as at " +
                std::to_string(with ? r.rates.front() : r.rates.back()) + ".\n";
-        out += with ? "    That is what a fixed step per frame looks like, without delta time.\n"
-                    : "    That is what delta time where it doesn't belong looks like: applied twice, on\n"
+        out += f.partly ? "    Part of it follows the frame rate. That is what a fixed step per frame looks like,\n"
+                          "    without delta time.\n"
+               : with ? "    That is what a fixed step per frame looks like, without delta time.\n"
+                      : "    That is what delta time where it doesn't belong looks like: applied twice, on\n"
                       "    mouse travel, or the delta time of a frame in a physics step.\n";
     }
 }
@@ -232,7 +239,8 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    ",\"allowed\":" + exact(f.at.allowed) + ",\"stoppedReporting\":" +
                    (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
                    ",\"atEnd\":" + list(f.atEnd);
-            if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
+            if (f.growth == Growth::Waits) out += ",\"growth\":\"waits for frames\",\"changes\":" + list(f.changes);
+            else if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
             else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta)
                 out += std::string(",\"growth\":") +
                        (f.growth == Growth::Late   ? "\"one late event\""
