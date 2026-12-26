@@ -316,6 +316,93 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
     f.growth = growth;
 }
 
+// Does the run lose a little time again and again, and none in between? A ball that waits for
+// the next frame at each wall does. The time is the distance divided by the speed, where both
+// runs move evenly. A small error in speed changes it all the time and not in jumps.
+bool findSeveral(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
+    constexpr double kNear = 0.05;  // seconds
+    const Series& base = runs[ref];
+    const auto speed = [&](const Series& s, double from) -> double {
+        const double a = valueAt(s, from), b = valueAt(s, from + kNear), c = valueAt(s, from + 2 * kNear);
+        return std::abs((c - b) - (b - a)) < 0.35 * std::abs(c - a) / 2 ? (c - a) / (2 * kNear) : 0;
+    };
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const int rate = config.rates[i];
+        const double frame = 1.0 / std::min(rate, config.reference);
+        if (i == ref || !firstDeparture(runs[i], rate, base, config.reference, config.allowanceFor(f.name))) continue;
+        std::vector<double> speeds;
+        const double begin = std::max(base.front().t, runs[i].front().t), end = std::min(base.back().t, runs[i].back().t) - 2 * kNear;
+        for (double t = begin; t <= end; t += frame / 2)
+            if (const double v = std::abs(speed(base, t)); v > 0) speeds.push_back(v);
+        if (speeds.size() < 20) return false;
+        std::nth_element(speeds.begin(), speeds.begin() + static_cast<std::ptrdiff_t>(speeds.size() / 2), speeds.end());
+        const double usual = speeds[speeds.size() / 2];
+
+        // Stretches in which the run is behind by the same time.
+        struct Stretch { double from, to, behind; std::size_t samples; };
+        std::vector<Stretch> stretches;
+        std::vector<double> all;
+        std::size_t samples = 0;
+        const auto close = [&](double from, double to) {
+            if (all.size() < 4) return;
+            samples += all.size();
+            const auto middle = all.begin() + static_cast<std::ptrdiff_t>(all.size() / 2);
+            const auto [low, high] = std::minmax_element(all.begin(), all.end());
+            const bool even = *high - *low <= 0.6 * frame;
+            std::nth_element(all.begin(), middle, all.end());
+            if (even) stretches.push_back({from, to, *middle, all.size()});
+        };
+        double from = 0, last = -1;
+        for (double t = begin + kNear; t <= end; t += frame / 2) {
+            const double v = speed(base, t);
+            const bool fine = std::abs(v) > 0.8 * usual && std::abs(v) < 1.25 * usual && v * speed(base, t - kNear) > 0 &&
+                              std::abs(speed(runs[i], t) - v) < 0.3 * std::abs(v);
+            if (!fine) continue;
+            double distance = 0;
+            for (int k = 0; k <= 8; ++k) distance += (valueAt(base, t + kNear * k / 8) - valueAt(runs[i], t + kNear * k / 8)) / 9;
+            const double behind = distance / v;
+            double middle = behind;
+            if (!all.empty()) {
+                middle = 0;
+                for (const double b : all) middle += b / static_cast<double>(all.size());
+            }
+            if (last >= 0 && (t - last > frame + kSameMoment || std::abs(behind - middle) > 0.4 * frame)) {
+                close(from, last);
+                all.clear();
+            }
+            if (all.empty()) from = t;
+            all.push_back(behind);
+            last = t;
+        }
+        close(from, last);
+        if (stretches.size() < 3) return false;
+        std::size_t even = 0;
+        for (const auto& s : stretches) even += s.samples;
+        if (10 * even < 8 * samples) return false;
+
+        std::vector<double> lost, moments;
+        for (std::size_t k = 1; k < stretches.size(); ++k) {
+            const double more = stretches[k].behind - stretches[k - 1].behind;
+            if (std::abs(more) < 0.4 * frame) {
+                if (std::abs(more) > 0.3 * frame) return false;  // neither the same nor another
+                continue;
+            }
+            lost.push_back(more);
+            moments.push_back((stretches[k - 1].to + kNear + stretches[k].from) / 2);
+        }
+        if (lost.size() < 2) return false;
+        const auto [low, high] = std::minmax_element(lost.begin(), lost.end());
+        if (*low * *high <= 0 || std::max(std::abs(*low), std::abs(*high)) > 4 * std::min(std::abs(*low), std::abs(*high))) return false;
+        std::nth_element(lost.begin(), lost.begin() + static_cast<std::ptrdiff_t>(lost.size() / 2), lost.end());
+        f.growth = Growth::Several;
+        f.eventRate = rate;
+        f.delay = lost[lost.size() / 2];
+        f.moments = moments;
+        return true;
+    }
+    return false;
+}
+
 // Something that moves by a fixed step in every drawn frame until it is there may be over too
 // soon to see a proportion, and with a fixed factor there is none. Counted in frames from its start it is the same at every rate.
 bool findFramesToGoal(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
@@ -368,7 +455,11 @@ bool findFramesToGoal(Finding& f, const Config& config, const std::vector<Series
 // steps in a row must agree, so a single coincidence is not enough.
 void findGrowth(Finding& f, const Config& config, const std::vector<Series>& runs, std::size_t ref) {
     const auto& rates = config.rates;
-    if (rates.size() < 3) return findOneEvent(f, config, runs, ref);
+    if (rates.size() < 3) {
+        findOneEvent(f, config, runs, ref);
+        if (f.growth == Growth::Unclear) findSeveral(f, config, runs, ref);
+        return;
+    }
     double begin = 0, end = 1e300;
     for (const auto& s : runs) {
         begin = std::max(begin, s.front().t);
@@ -442,7 +533,10 @@ void findGrowth(Finding& f, const Config& config, const std::vector<Series>& run
         ++apart;
         fits += shrinksWithFrameTime(rates, v, tolerance);
     }
-    if (apart < 3 || fits < 0.8 * apart) return;
+    if (apart < 3 || fits < 0.8 * apart) {
+        if (f.growth == Growth::Unclear) findSeveral(f, config, runs, ref);
+        return;
+    }
     if (f.growth == Growth::Once) f.growth = Growth::OnceTimesDelta;
     else f.growth = Growth::Shrinks;
 }

@@ -62,6 +62,13 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
         out += "    With 1 frame allowed nothing would be different. Between two physics steps or two\n"
                "    drawn frames the value goes further than what is allowed, so a right game is\n"
                "    different too. Allow at least 1 frame.\n";
+    } else if (f.growth == Growth::Several) {
+        std::string when;
+        for (std::size_t i = 0; i < f.moments.size() && i < 3; ++i) when += (i ? ", " : "") + times(f.moments[i], 1);
+        out += "    At " + std::to_string(f.eventRate) + " FPS it gets " + times(std::abs(f.delay) * 1000, 0) + " ms " +
+               (f.delay > 0 ? "behind" : "ahead") + " at about " + when + (f.moments.size() > 3 ? " s and so on" : " s") +
+               ",\n    and in between it moves as it should. That is what a hit, a turn or the end of a wait\n"
+               "    looks like that is only noticed in the next frame.\n";
     } else if (f.growth == Growth::Shrinks) {
         out += "    The difference shrinks with the length of a frame. That is what delta time in\n"
                "    a simple step-by-step calculation looks like, or an action that waits for the\n"
@@ -290,6 +297,9 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    ",\"atEnd\":" + list(f.atEnd);
             if (f.growth == Growth::Waits) out += ",\"growth\":\"waits for frames\",\"changes\":" + list(f.changes);
             else if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
+            else if (f.growth == Growth::Several)
+                out += ",\"growth\":\"several events\",\"eventRate\":" + std::to_string(f.eventRate) + ",\"behind\":" + exact(f.delay) +
+                       ",\"moments\":" + list(f.moments);
             else if (f.growth == Growth::WithinFrame) out += ",\"growth\":\"within a frame\"";
             else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta)
                 out += std::string(",\"growth\":") +

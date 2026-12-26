@@ -33,6 +33,7 @@ enum class Growth {
     AgainstRate,  // inversely proportional
     Shrinks,      // the difference is proportional to the frame time
     Waits,        // it changes in equal steps, and the time between them is rounded up to whole frames
+    Several,      // the run falls behind the reference, or gets ahead, by a little at several moments
     WithinFrame,  // only because less than one frame is allowed
     // The distance to the reference changes in one place and then stays:
     Late,            // by no more than one frame earlier or later explains
@@ -70,7 +71,8 @@ struct Finding {
     // For Late and Once at `eventRate`: `from` is the moment, `offset` the distance after it.
     int eventRate = 0;  // not `rate` when that one is only different within a frame
     double offset = 0;
-    double delay = 0;  // for Late: the time in which the value moves that far
+    double delay = 0;  // for Late: the time in which the value moves that far. For Several: how far behind each time
+    std::vector<double> moments;  // for Several
     std::string earlier;  // for both: the first value that was different before it
 };
 
