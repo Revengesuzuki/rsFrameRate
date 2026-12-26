@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.6 - 26 December 2026
+
+- A level restart in a Godot game waits for the end of a drawn frame, so a player who holds
+  a key can end up one physics step behind at another rate. That alone is no longer a
+  finding. The tool plays the scenario again with the restart at the same moment, and if
+  nothing is left of the difference, the value is `SAME` with a note. The same goes for every
+  other scene change. Differences with another reason stay `DIFFERENT`.
+- What a new scene begins with counts at every rate. Before, only fast rates drew a frame
+  before its first physics step, and a speed that starts at 0 could be a finding.
+- What only happens in the last two frames before a scene change is not a finding any more.
+- When two runs disagree, the report also lists lines of the source that take a seed from the
+  clock, directly or through a variable.
+- The JSON report has `sceneChanges`, `sceneChangeMoved` and `clockSeeds`.
+
 ## 0.2.5 - 26 December 2026
 
 - `scan` also lists nodes that appear after the first frame, such as enemies and shots.

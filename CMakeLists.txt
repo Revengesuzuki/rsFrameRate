@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsframerate VERSION 0.2.5 LANGUAGES CXX)
+project(rsframerate VERSION 0.2.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,7 +61,7 @@ if(BUILD_TESTING)
   set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endif()
 
-# cpack in the build folder writes rsframerate-0.2.5-linux-x64.zip and the like.
+# cpack in the build folder writes rsframerate-0.2.6-linux-x64.zip and the like.
 string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" platform)
 string(REPLACE darwin macos platform "${platform}")
 string(REGEX REPLACE "amd64|x86_64" x64 platform "${platform}")

@@ -174,7 +174,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.5
+- uses: Revengesuzuki/rsFrameRate@v0.2.6
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -207,9 +207,25 @@ slightly different jumps at each rate; whether 3% is fine is your call. When the
 difference shrinks with the length of a frame, which is typical for that case, the
 report says so.
 
-A value can also end up a fixed distance away after one event: a level restarts or an
-animation ends one frame later, and the player stands one step further on. That stays
-`DIFFERENT`, but the report says about when it happened, and which other value was
+A Godot game that restarts its level gets the new scene when the drawn frame is over. At
+30 FPS that can be one physics step later than at 60, and a player who holds a key ends
+up one step behind. When a value is different and the scene changed at another moment,
+the tool plays the scenario once more with the change at the same moment. If nothing is
+left of the difference, the answer is `SAME`:
+
+```
+SAME         player.x (scene change moved)
+    At 30 FPS the scene changed at 0.833333 s, at 60 FPS at 0.816667 s.
+    A new scene waits for the end of a drawn frame. When it comes at the same moment,
+    the marked values are the same.
+```
+
+A change that comes later than the allowed frames stays a finding, and so does everything
+else that is different after it.
+
+A value can also end up a fixed distance away after another kind of event: an animation
+ends one frame later, and the player stands one step further on. That stays `DIFFERENT`,
+but the report says about when it happened, and which other value was
 different before it:
 
 ```
@@ -249,6 +265,8 @@ moved. `--json FILE` writes the same results for scripts.
 - 116 frame rate mistakes put into copies of those projects on purpose. 114 were found.
   The other two were `NOT CHECKED`: one sent a value to infinity, and one only mattered
   while the game started.
+- 98 scenarios with a restart put into 49 Godot projects while a key is held. 79 had a
+  finding with version 0.2.5. Five have one now: two are right, and three are false alarms.
 - One packaged Unreal 5.8 game, a simulator with public builds. A script outside the
   game moved it forward and had it print the lines into its log. A falling box came out
   the same at every rate, and a counter that the script raised by a fixed step per frame
@@ -266,8 +284,10 @@ Known limits:
 - Godot runs headless, where the mouse can't be captured. Code that checks for
   `MOUSE_MODE_CAPTURED` will ignore the mouse input, and a game that pauses without it
   stands still.
-- A level restart waits for the next frame. If a key is held meanwhile, the player can
-  end up one physics step further at another rate.
+- A level restart is only recognized when the game changes the scene, with
+  `reload_current_scene()` for example. A game that puts its nodes back by itself in a
+  drawn frame can still give a false alarm. So can animations and timers that follow the
+  drawn frames after a restart.
 - Slow motion on a hit also starts with a frame. One physics step more or less before
   it can move a landing by a tenth of a second.
 - One hit more or less can change the rest of a fight. Short scenarios with one
@@ -276,7 +296,7 @@ Known limits:
   them is `NOT CHECKED`. So does every `RandomNumberGenerator` without a seed of its
   own. The report says when one of them is the likely reason, and names the generator if
   a script variable of a node holds it. Otherwise it lists lines of the source that make
-  one. It can't see a seed that the game takes from the clock itself.
+  one or take a seed from the clock.
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. When a Godot value differs, the tool therefore plays
   the scenario with three other seeds. If they change the value about as much, it is
