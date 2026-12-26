@@ -632,7 +632,7 @@ int main(int argc, char** argv) {
     CHECK(scenario(start + "a = Player:turned\n[input]\n0 = press jump\n") == 2 &&
           has("no input action 'jump'"));
 
-    const std::string scene = "[run]\nengine = godot\nseconds = 2\nscene = res://";
+    const std::string scene = "[run]\nengine = godot\nseconds = 2\njobs = 2\nscene = res://";
     CHECK(scenario(scene + "slow.tscn\n[watch]\ntime = .:time\n") == 0 && has("SAME         time"));
 
     // Other numbers in another order are not a frame rate bug. Next to them one is.
