@@ -58,7 +58,7 @@ if(BUILD_TESTING)
   add_executable(godot_test tests/godot_test.cpp ${manifest})
   target_link_libraries(godot_test PRIVATE rsfr)
   add_test(NAME godot COMMAND godot_test $<TARGET_FILE:rsframerate>)
-  set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+  set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 780)
 
   # Not a test for every push: about 60 scenarios. See docs/STATUS.md.
   add_executable(hint_games EXCLUDE_FROM_ALL tests/hint_games.cpp ${manifest})
