@@ -152,6 +152,28 @@ What came out:
   two runs at one rate and ends at different ones. It does in both games with the real clock. The
   other reports are the same as before, apart from the numbers of the boss with a new seed.
 
+### Random numbers dealt again
+
+The plan was written on 26 December 2026, before the first run. The idea: a camera shake that draws
+random numbers in every drawn frame gives everything after it other numbers at another rate. When a
+value is different in a game that uses them, every rate plays again with random numbers of its own for
+each step, the same ones at every rate. If nothing is left of the difference in two such deals, the
+value is `SAME`, with a note. Compared are 0.2.8 and the program from the commit with this plan.
+
+- **Projects:** the ones after the 157th from the 1974 of the group before, in the same order and with
+  the same rules for the license, the size, the engine and native code. A program makes the scenarios:
+  3 seconds with the keys of the fifth group, the main scene or else the first of six others in the
+  order of their names, and the first scene in which at least two values move. Up to four values: the
+  first position with "player" in its name, another position, a number and one more position.
+- **What counts:** projects in which 0.2.8 gives up on a value because of another seed, or in which
+  the game takes global random numbers and a value is `DIFFERENT`. The first 15 of them, or all that
+  are among the next 400 names.
+- **Right or wrong:** in a copy, every call that takes a global random number gets a fixed one instead.
+  A `SAME` from the deals is right when all rates agree there too. The sentence about random numbers
+  in every drawn frame is right when the source has a call that runs in every drawn frame.
+- **Good enough:** no wrong `SAME`, at least 9 of 10 sentences right, and at least half of the values
+  that 0.2.8 gave up on because of another seed get an answer.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
