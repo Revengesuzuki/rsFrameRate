@@ -1,7 +1,10 @@
 # Status
 
 Last updated 26 December 2026. Version 0.2.4 is released, in the private repository.
-Nothing on `main` is newer than the release.
+0.2.5 is finished on `main` and passed the full CI run, but it is only a draft on the
+releases page. The three packages from CI run 39 still have to be attached. GitHub keeps
+them until 2 January 2027. After that `release.yml` has to run once with `v0.2.5`. The
+readme already names `v0.2.5` for the action, and that tag doesn't exist before then.
 
 ## Done
 
@@ -26,10 +29,10 @@ Nothing on `main` is newer than the release.
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that except Godot 4.5 was repeated for 0.2.4.
+  that except Godot 4.5 was repeated for 0.2.5.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.4: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 38 on commit 5e9847f.
+  0.2.5: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 39 on commit cdcf9f4.
 - The published 0.2.4 files, after downloading them again: the Linux program with the
   Godot test, the Windows and macOS programs with the C++ example (run 2 of
   `release.yml`). The Unreal game below was tried with 0.2.0.
@@ -101,7 +104,8 @@ read from the code.
 
 ### Fifth group
 
-The plan, written on 26 December 2026 before the first run at four rates:
+The plan was written on 26 December 2026, before the first run at four rates (commit
+5bba8d7):
 
 - **Projects:** the 117 of the 223 downloads above that were not used there, minus those
   that turn out to be in an earlier group. They are taken in the order of the SHA-256 of
@@ -123,6 +127,47 @@ The plan, written on 26 December 2026 before the first run at four rates:
   at another, and the report says `SAME`.
 - **Good enough:** at most 2 false alarms, at most 1 miss, at least 8 of 10 hints right.
   Each kind of wrong answer gets a test that fails before it is fixed.
+
+What came out, with 0.2.4 and the new scan, and again with the fixes in 0.2.5:
+
+- 16 of the first 45 projects were in an earlier group or had a name like one there. They
+  were replaced by the next ones before anybody looked at a result. One more was left out
+  because it is a launcher and not a game. The SHA-256 of the 45 scenario files in a row is
+  `4e60e2c6099ece036165427a5ae3d36ec12035fd2f63999eb34c81d571bf6fde`.
+
+| Result | Before | 0.2.5 |
+|---|---|---|
+| Scenarios, one for each project | 45 | 45 |
+| No finding | 33 | 34 |
+| Different, and the code depends on the frame rate | 8 | 8 |
+| False alarm | 2 | 1 |
+| `NOT CHECKED` | 2 | 2 |
+| Scenarios with a right hint, of those with a hint | 3 of 5 | 5 of 5 |
+
+- With idle code, timers, tweens and animations tied to physics steps in a copy, all rates
+  agree in the eight. In three of them a wait starts again only in the frame after the last
+  one ended, one counts frames, one moves and turns around in drawn frames, and in three a
+  drawn frame decides when a key counts, something appears or a figure lands.
+- One false alarm was new: a score went up in the very last frame at two rates. At the
+  others it would have been one frame later, but the run was over. Fixed. The rule above
+  called that finding right, because all rates agreed in the copy too. Reading the code
+  showed that it wasn't.
+- The other false alarm is the known one: a level restarts while a key is held. All
+  of that game runs in physics steps. Its hint named a hit or a collision and now names the restart.
+- The other wrong hint: a difference that shrinks with the frame time was only explained
+  with delta time. Steps that each wait for the next frame look the same.
+- So the goals for false alarms and misses were reached at once, the one for hints was not. The
+  5 of 5 are the same scenarios after the fixes, not new ones.
+- `NOT CHECKED`: one project loads a level on another thread, and in one the values only
+  change while the game starts.
+- **Misses: none.** 54 mistakes on purpose in 27 projects, 51 of them reached a watched
+  value, in 26 projects. 50 were `DIFFERENT`. The last one only changed how a figure lands
+  in the first 0.07 s, and that was `NOT CHECKED`. 31 were a fixed step per frame, 16 a
+  wrong delta time and 4 a fixed number instead of delta time, so not half and half as
+  planned. In eleven of them the step was small, a few allowances over the whole scenario.
+- One of the mistakes showed a wrong answer that no scenario had: a shot that appears at
+  another place at every rate and then stands still in that direction was `NOT CHECKED`, as
+  if only the start of the game were different.
 
 ### Fourth group
 
@@ -302,6 +347,9 @@ time in physics code, and a fixed step in every frame.
   cut number still reads as a number.
 - The default allowance is 1% of the range at the reference rate and 2 frames of the
   slower rate. With 1 frame, a scene restart in one real project was a false alarm.
+- The last two frames of the reference don't count when the other run is ahead there. The
+  reference may get to the same value within the allowed frames, but nobody sees that. A
+  value that lasts for less than eight frames is compared to its end.
 - A slow rate can miss the last value before a landing, a turn or the end of the run.
   At such a point the reference may go on for one more frame at the speed it had.
 - Rounding noise is measured against the largest component of a vector, and a vector
@@ -321,6 +369,8 @@ time in physics code, and a fixed step in every frame.
 - The full CI run costs macOS minutes, so it is started by hand, once before a release.
   It also writes the release files, which are then attached to the release by hand.
 - The scan lists at most three nodes for each script property.
+- The scan looks at nodes when they come into the tree. A node that takes the path of an
+  older one goes on with its values, because `[watch]` does the same.
 - Input times must fall on a frame at every rate. With the default rates that is a
   multiple of 1/6 second.
 - The Godot probe spends one frame with a shorter physics step before it loads the
@@ -335,10 +385,12 @@ time in physics code, and a fixed step in every frame.
 
 ## Next
 
+0. Publish 0.2.5, see the top of this page.
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. `scan` only sees nodes that are there in the first frame. Look at later ones too.
-3. A fifth group of projects with 0.2.4, with scenarios as in the fourth one.
+2. A restart of the level while a key is held is the only kind of false alarm that came up
+   in three groups. Look for a way to recognize it.
+3. The probe can't tell when a game takes its seed from the clock itself.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
