@@ -10,6 +10,10 @@ on:
         description: Windows and macOS too, with Godot, the action and the release files
         type: boolean
         default: false
+      only:
+        description: With that, only this system, such as windows-2022
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -20,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ inputs.all_systems && fromJSON('["ubuntu-24.04","windows-2022","macos-15"]') || fromJSON('["ubuntu-24.04"]') }}
+        os: ${{ inputs.all_systems && inputs.only && fromJSON(format('["{0}"]', inputs.only)) || inputs.all_systems && fromJSON('["ubuntu-24.04","windows-2022","macos-15"]') || fromJSON('["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
