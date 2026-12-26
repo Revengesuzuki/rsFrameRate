@@ -1,7 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.8 is being prepared, in the private repository. It
-passed the tests on Linux. Windows and macOS are not tried yet.
+Last updated 26 December 2026. Version 0.2.8 is released, in the private repository.
 
 ## Done
 
@@ -28,12 +27,12 @@ passed the tests on Linux. Windows and macOS are not tried yet.
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
   that was repeated for 0.2.8.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.7: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 41 on commit 29309de.
-- The published 0.2.7 files: the Windows and macOS programs with the C++ example (run 5 of
-  `release.yml`). The files have the SHA-256 of the ones from CI run 41. The Linux program
-  from there passed the Godot test and played the C++ example and two games of the sixth
-  group. The one of 0.2.6 was tried the same way, and gave the results for 0.2.6 in that group.
+  0.2.8: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 42 on commit c12e097.
+- The published 0.2.8 files have the SHA-256 of the ones from CI run 42, where each was unpacked
+  and played the C++ example once. `release.yml` was not started for them, to save macOS minutes.
+  It was for 0.2.7 (run 5). The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth
+  group.
   The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
