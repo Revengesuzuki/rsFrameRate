@@ -204,14 +204,19 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
         auto moment = placeOfChange(distance, kNear, offset);
         double delay = 0;
         if (moment) {
-            const double around = std::max(std::abs(speed(*moment - 1.5 * kNear)), std::abs(speed(*moment + kNear / 2)));
+            const double before = std::abs(speed(*moment - 1.5 * kNear)), after = std::abs(speed(*moment + kNear / 2));
+            // It stood still, and may move only for a moment now. Then its usual speed counts,
+            // if it had one: a single jump is not a speed.
+            const bool walked = static_cast<double>(speeds.size()) * frame / 4 > 2 * kNear;
+            const double around = std::max({before, after, before == 0 && walked ? usual : 0});
             if (std::abs(offset) <= slack * around) delay = std::abs(offset) / around;
         }
         const bool jumps = moment && delay == 0;
         if (!jumps && !lead.empty()) {
             const Sample end = lead.back();
             lead.insert(lead.begin(), {lead.front().t - kNear, 0});  // it stood still before
-            const bool fits = end.v * speed(end.t) * offset > 0 && std::abs(end.v) <= slack;
+            const double explained = end.v * speed(end.t) / offset;  // 1 when the lead leaves this distance
+            const bool fits = explained > 0.5 && std::abs(end.v) <= slack;
             if (const auto m = fits ? placeOfChange(lead, kNear, end.v) : std::nullopt) {
                 moment = m;
                 delay = std::abs(offset / speed(end.t));  // the offset has no jitter any more
@@ -439,11 +444,10 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     }
     // How many physics steps fit in before a game stops itself in its first frame says
     // nothing about the game.
+    const double start = 2.0 / config.rates.front() + kSameMoment;
     const auto settled = [&](const Series& s) {
-        const auto from = std::find_if(s.begin(), s.end(), [&](const Sample& x) {
-            return x.t > 2.0 / config.rates.front() + kSameMoment;
-        });
-        return from != s.end() && std::all_of(from, s.end(), [&](const Sample& x) { return x.v == from->v; });
+        const auto from = std::find_if(s.begin(), s.end(), [&](const Sample& x) { return x.t > start; });
+        return s.front().t <= start && from != s.end() && std::all_of(from, s.end(), [&](const Sample& x) { return x.v == from->v; });
     };
     f.onlyAtStart = std::all_of(series[0].begin(), series[0].end(), settled);
     f.verdict = Finding::Different;
@@ -467,8 +471,13 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
         1e-6 * std::max({1.0, magnitude, std::abs(range.low), std::abs(range.high)});
     const double allowed = std::max({allow.amount, allow.percent / 100 * range.size(), noise});
 
+    // The reference may still get there within the slack, but after its last sample nobody
+    // sees that. A value that is only there for a moment is compared to the end.
+    const double length = ref.back().t - ref.front().t;
+    const double until = ref.back().t - (length > 4 * slack ? slack : 0);
+
     for (const Sample& s : run) {
-        if (s.t < ref.front().t - kSameMoment || s.t > ref.back().t + kSameMoment) continue;
+        if (s.t < ref.front().t - kSameMoment || s.t > until + kSameMoment) continue;
         Span r = spanBetween(ref, s.t - slack, s.t + slack);
         addMissedPeaks(ref, s.t - slack, s.t + slack, std::min(slack, frame), r);
         double v = s.v;

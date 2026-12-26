@@ -55,8 +55,9 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
     }
     if (f.growth == Growth::Shrinks) {
         out += "    The difference shrinks with the length of a frame. That is what delta time in\n"
-               "    a simple step-by-step calculation looks like. If it is small enough for your\n"
-               "    game, allow it under [allow].\n";
+               "    a simple step-by-step calculation looks like, or an action that waits for the\n"
+               "    next frame again and again. If it is small enough for your game, allow it\n"
+               "    under [allow].\n";
     } else if (f.growth == Growth::Late || f.growth == Growth::Once || f.growth == Growth::OnceTimesDelta) {
         out += "    From about " + times(f.from, 1) + " s on it is " + word(std::abs(f.offset)) +
                (f.offset > 0 ? " higher" : " lower") + " at " + std::to_string(f.rate) + " FPS, and that stays so.\n";

@@ -42,7 +42,9 @@ class Probe extends Node:
 	var physics_moves := true
 	var ticks := 60  # physics steps per second in the project
 	var checked := {}
-	var found := []
+	var found := {}  # for a scan: the nodes and what to read there
+	var ids := {}  # short names for node path:property
+	var arrived := []  # nodes that came into the tree since the last frame
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
 	func _ready() -> void:
@@ -156,11 +158,17 @@ class Probe extends Node:
 			return str(scene.get_path_to(node))
 		return str(node.get_path())
 
-	# Script variables, and where things with a script or a body are. Bones and
-	# nodes without a name of their own are left out.
+	# Bones and nodes without a name of their own are left out, and everything below them.
+	func is_named(node: Node) -> bool:
+		while node != null:
+			if node == self or node is PhysicalBone3D or str(node.name).begins_with("@"):
+				return false
+			node = node.get_parent()
+		return true
+
+	# Script variables, and where things with a script or a body are.
 	func find_values(node: Node) -> void:
-		if node == self or str(node.name).begins_with("@"):
-			return
+		found.erase(node.get_instance_id())  # it may have moved to another place
 		var script = node.get_script()
 		var names := []
 		if script != null or node is PhysicsBody2D or node is PhysicsBody3D:
@@ -174,27 +182,41 @@ class Probe extends Node:
 			for p in node.get_property_list():
 				if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not names.has(p.name):
 					names.append(p.name)
+		if names.is_empty() or not is_named(node):
+			return
 		var path := path_of(node)
 		var group: String = script.resource_path if script != null else node.get_class()
+		var values := []
 		for p in names:
 			if text_of("v", node.get(p)).is_empty():
 				continue
-			var id := "v%d" % found.size()
-			found.append([node, p, id])
-			out.store_line("value %s\t%s:%s\t%s:%s" % [id, group, p, path, p])
-		for child in node.get_children():
-			if not child is PhysicalBone3D:
-				find_values(child)
+			var value := "%s:%s" % [path, p]
+			# A node that takes the place of another one goes on with its values, as in [watch].
+			if not ids.has(value):
+				ids[value] = "v%d" % ids.size()
+				out.store_line("value %s\t%s:%s\t%s" % [ids[value], group, p, value])
+			values.append([p, ids[value]])
+		if not values.is_empty():
+			found[node.get_instance_id()] = [node, values]
 
 	func sample_all() -> String:
 		if n == 1:
-			find_values(get_tree().root)
+			arrived = get_tree().root.find_children("*", "", true, false)
+			get_tree().node_added.connect(func(node: Node): arrived.append(node))
+		for node in arrived:
+			if is_instance_valid(node) and node.is_inside_tree():
+				find_values(node)
+		arrived.clear()
 		var line := ""
-		for f in found:
-			if is_instance_valid(f[0]) and f[0].is_inside_tree():
-				var v = f[0].get(f[1])
-				if not typeof(v) in [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3] or is_finite(v if v is float else v.length()):
-					line += text_of(f[2], v)
+		for key in found.keys():
+			var node = found[key][0]
+			if not is_instance_valid(node):
+				found.erase(key)
+			elif node.is_inside_tree():
+				for f in found[key][1]:
+					var v = node.get(f[0])
+					if not typeof(v) in [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3] or is_finite(v if v is float else v.length()):
+						line += text_of(f[1], v)
 		return line
 
 	# Two runs disagree when the game picks a new seed in each. The seed of the global
