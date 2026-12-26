@@ -1,11 +1,16 @@
 # Changelog
 
-## Not released yet
+## 0.2.10 - 27 December 2026
 
 - A Godot game that picks a new seed in every run can be compared now, with `randomize()` or with a
   `RandomNumberGenerator`. When two runs disagree because of that, the tool plays again and gives them
   the same seeds in every run. The answers from there have the note `(seeds fixed)`. The scripts are only
   changed in memory. The JSON report has `seedsFixed`.
+- Random numbers that a `Timer` or a chain of waits draws are the same at every rate when they are dealt again. Before,
+  such a value stayed `NOT CHECKED` next to a camera shake.
+- New hint for a value that falls behind, or gets ahead, by a little at several moments and moves as it should in
+  between, such as a ball that waits for the next frame at each wall. The JSON report calls it `several events`.
+- The hint for waits also comes when only one rate rounds the wait up, and by less than 2%.
 
 ## 0.2.9 - 26 December 2026
 

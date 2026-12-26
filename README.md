@@ -174,7 +174,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.9
+- uses: Revengesuzuki/rsFrameRate@v0.2.10
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -277,9 +277,14 @@ moved. `--json FILE` writes the same results for scripts.
   0.2.6 and none has one now. One could not be checked, because a position stops being a
   number there when the time scale is 0. 81 frame rate mistakes next to the slow motion moved a value by more
   than the allowance. 78 were found, and three were `NOT CHECKED` because of random numbers.
-- 53 known mistakes in eight small games made for this, to see whether the hint in the report
-  describes them. In the four games that were kept back until the hints were ready, 19 of 21
-  hints were right. The two wrong ones are fixed since.
+- 88 known mistakes in 14 small games made for this, to see whether the hint in the report
+  describes them. In the last six games, which were played once, all 30 hints were right.
+  One mistake of a kind that has a hint got none, and two were smaller than what is allowed.
+- 24 Godot games that pick a new seed in every run. Two runs disagreed on 41 values with version 0.2.9.
+  Now 22 of them are `SAME`, and 21 of those were confirmed in copies of the games. Two don't move, and 17 still can't be
+  checked. In 14 of those two runs disagree for another reason too, such as the real clock.
+- 13 Godot games with a camera shake next to other random numbers. Of 16 values that should get an answer 11 get one now, and
+  none got one with version 0.2.9. 9 of the 16 are from the games that this was built with.
 - 12 Godot games with slow motion of their own. Five had no finding, and in one the code depends
   on the frame rate. In six a value could not be checked: two end the slow motion by the real clock,
   and four depend on random numbers. There was no false alarm.
@@ -320,11 +325,11 @@ Known limits:
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. A camera shake that draws some in every drawn frame is
   enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays
-  the scenario with three other seeds, and twice at every rate with random numbers of its own for
+  the scenario with three other seeds, and up to four times at every rate with random numbers of its own for
   each step, the same ones at every rate. If nothing is left of the difference in the second case,
   the value is `SAME (random numbers dealt again)`. If the seeds change it about as much, it is
-  `NOT CHECKED`. Timers that end in another step get other numbers even then, and generators that the
-  game makes itself are not dealt again. A chance that is taken in every drawn frame and never
+  `NOT CHECKED`. Something that waits and is only over in another step can get other numbers even then, and
+  generators that the game makes itself are not dealt again. A chance that is taken in every drawn frame and never
   comes in those runs would be missed.
 
 ## License
