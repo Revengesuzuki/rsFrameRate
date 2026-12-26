@@ -1,6 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.6 is released, in the private repository.
+Last updated 26 December 2026. Version 0.2.7 is released, in the private repository.
 
 ## Done
 
@@ -25,12 +25,14 @@ Last updated 26 December 2026. Version 0.2.6 is released, in the private reposit
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.6.
+  that was repeated for 0.2.7.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.6: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 40 on commit c05aefe.
-- The published 0.2.6 files: the Windows and macOS programs with the C++ example (run 4 of
-  `release.yml`). The files have the SHA-256 of the ones from CI run 40.
+  0.2.7: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. That was CI run 41 on commit 29309de.
+- The published 0.2.7 files: the Windows and macOS programs with the C++ example (run 5 of
+  `release.yml`). The files have the SHA-256 of the ones from CI run 41. The Linux program
+  from there passed the Godot test and played the C++ example and two games of the sixth
+  group. The one of 0.2.6 was tried the same way, and gave the results for 0.2.6 in that group.
   The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
 
@@ -102,7 +104,7 @@ read from the code.
 ### Sixth group
 
 The plan was written on 26 December 2026, before the first run. The tool is the one from
-this commit, which also moves changes of `Engine.time_scale` (see "Next" 2 in 0.2.6).
+that commit (af47cd2), which also moves changes of `Engine.time_scale`.
 
 - **Projects:** Godot 4 games with a license whose last change was between December 2022 and
   May 2023, from 24 searches on GitHub. The searches for all groups since the third asked for
@@ -124,6 +126,54 @@ this commit, which also moves changes of `Engine.time_scale` (see "Next" 2 in 0.
   hints right. With slow motion at least 9 of 10 scenarios with a false alarm in 0.2.6 have
   none any more, no new one, and every mistake found that moves a value by more than the
   allowance.
+
+What came out, with 0.2.6 and with 0.2.7:
+
+- 650 projects from the searches, 225 of them Godot 4 with a main scene and without native
+  code. The 45 are among the first 80 in the order of the names. In the others nothing moved
+  with the keys, or they were a shader, an editor plugin and the like. The SHA-256 of the 45
+  scenario files in a row is
+  `38bf310e1ba6148002b0c34b310a6efeddd401f01b6e3a83ce6425b57d90ae68`.
+
+| Result | 0.2.6 | 0.2.7 |
+|---|---|---|
+| Scenarios, one for each project | 45 | 45 |
+| No finding | 33 | 33 |
+| Different, and the code depends on the frame rate | 10 | 11 |
+| False alarm | 0 | 0 |
+| `NOT CHECKED` | 2 | 1 |
+
+- With idle code, timers, tweens and animations tied to physics steps in a copy, all rates
+  agree in the eleven. In one of them that also needed a fixed time in place of an animation
+  of drawn pictures, which can't follow physics steps.
+- The scenario that changed: a random node was missing in some runs, and 0.2.6 gave up
+  on all values because of it. 0.2.7 compares the others and finds a score that is one lower
+  at 30 FPS, because the game skips its first drawn frame.
+- `NOT CHECKED` in both: a generator with a new seed in every run. The report names it.
+- **Hints:** four scenarios had one. Three describe what the code does. The fourth, for the
+  score, only says that one thing went another way. Four are too few for the goal of 8 in 10.
+- **Misses: none.** 33 mistakes in 33 projects, 18 a fixed step per drawn frame and 15 the
+  delta time of a drawn frame in a physics step. Seven did not move the value by more than
+  the allowance. 25 of the other 26 were `DIFFERENT`. The last one is in a game that depends
+  on random numbers, and was `NOT CHECKED`.
+- **Slow motion:** 66 scenarios in 33 projects. In one a position is not a number any more once
+  the time scale is 0, so that one is `NOT CHECKED`.
+
+| | 0.2.6 | Changes moved | 0.2.7 |
+|---|---|---|---|
+| Scenarios with a finding | 48 | 8 | 0 |
+| Values in them | 160 | 12 | 0 |
+
+- So moving the changes alone missed the goal of 9 in 10. The twelve values that were left
+  were already up to two frames behind before the slow motion, which is allowed. At a tenth of
+  the speed the same distance is 20 frames. Since then the allowed frames count in the time of
+  the game. The 0 is from the same scenarios after that change, not from new ones.
+- **Mistakes in slow motion:** 99, three in each of the 33 projects. One kind was added, a fixed
+  step in each drawn frame only while the game is slow. 18 did not move a value by more than the
+  allowance. 78 of the other 81 were `DIFFERENT`. Three were `NOT CHECKED`, all in the game with
+  random numbers.
+- Real slow motion was not in the 45 scenarios. The game of the third group in which this false
+  alarm was first seen was not tried again.
 
 ### Restarts
 
@@ -403,6 +453,16 @@ time in physics code, and a fixed step in every frame.
 - After a difference in a Godot scenario the reference rate runs with three other seeds.
   They explain a difference when they change the value no later and at least half as much.
   The seeds are not used on every run, because that would cost three runs for nothing.
+- A change of `Engine.time_scale` is moved to the physics step where it came at the slower
+  rate, and the game has to ask for the same changes in that run, no further away than one
+  frame of each rate. If a scale lasts for the same number of drawn frames at both rates, the
+  game counts frames, and nothing is moved.
+- The probe sets the time scale after the timers, the tweens and the calls that wait. That is
+  the last moment before Godot reads it. While it holds a change back, the number is off by
+  one part in 10^12, so that it sees when the game asks for the same one.
+- A fade asks for other scales at every rate. Those are not moved: the game often reads the
+  last scale to get the next one, so a wrong fade would pass for a right one.
+- In slow motion the allowed frames count in game time, but never less than in real time.
 - Giving out a new seed at every physics step was considered and dropped. Timers fall
   into different steps at different rates, so that would mix up more numbers, not fewer.
 - Godot takes `Engine.time_scale` for delta when a frame begins, before any script runs.
@@ -474,9 +534,10 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Slow motion on a hit starts one physics step later at 30 FPS. It is the known kind of
-   false alarm that is left. The run with moved scene changes may work for it too.
-3. A sixth group of projects with 0.2.6, with scenarios as in the fifth one.
+2. A few games that have slow motion of their own, with 0.2.7. The slow motion in the sixth
+   group was put in by a script.
+3. Hints: the last two groups had only nine scenarios with one. A collection of games with
+   known mistakes would show more than another random group.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
