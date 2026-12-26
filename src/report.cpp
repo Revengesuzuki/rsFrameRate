@@ -143,10 +143,19 @@ std::string list(const std::vector<double>& v) {
 
 }  // namespace
 
-std::vector<std::string> seedNote(const Report& r) {
+std::vector<std::string> disagreementNote(const Report& r) {
     std::vector<std::string> out;
     constexpr std::size_t kMost = 3;
     if (!r.runsDisagree()) return out;
+    if (r.clockedScale) {
+        const auto& s = *r.clockedScale;
+        const auto end = [](double t) { return t > 0 ? "ended at " + word(t) + " s" : std::string("did not end"); };
+        out.push_back("In two runs at " + std::to_string(s.rate) + " FPS slow motion began at " + word(s.began) + " s. In the first one it");
+        out.push_back(end(s.ended[0]) + ", in the second one it " + end(s.ended[1]) + ".");
+        out.push_back("So the game may look at the real clock to end it, for example with");
+        out.push_back("Time.get_ticks_msec(). A timer that ignores the time scale can be compared:");
+        out.push_back("create_timer(0.1, true, false, true)");
+    }
     if (r.newSeeds.empty()) {
         const auto add = [&](const std::vector<std::string>& lines) {
             for (std::size_t i = 0; i < lines.size() && i < kMost; ++i) out.push_back(lines[i]);
@@ -192,7 +201,7 @@ std::string asText(const Report& r) {
     if (!r.timeScales.empty())
         out += "    Godot takes Engine.time_scale when a drawn frame begins. When it changes at the same\n"
                "    moment, the marked values are the same.\n";
-    for (const auto& line : seedNote(r)) out += "    " + line + "\n";
+    for (const auto& line : disagreementNote(r)) out += "    " + line + "\n";
     if (!r.findings.empty()) {
         out += "\n" + std::to_string(r.count(Finding::Different)) + " different, " +
                std::to_string(r.count(Finding::NotChecked)) + " not checked, " +
@@ -218,6 +227,10 @@ std::string asJson(const Report& r, const std::string& scenario) {
     for (std::size_t i = 0; i < r.newSeeds.size(); ++i)
         out += (i ? "," : "") + jsonString(r.newSeeds[i].empty() ? "global" : r.newSeeds[i]);
     out += "],\"sceneChanges\":" + changeList(r.sceneChanges) + ",\"timeScaleChanges\":" + changeList(r.timeScales) +
+           ",\"clockedScale\":" +
+           (r.clockedScale ? "{\"rate\":" + std::to_string(r.clockedScale->rate) + ",\"began\":" + exact(r.clockedScale->began) +
+                                 ",\"ended\":[" + exact(r.clockedScale->ended[0]) + "," + exact(r.clockedScale->ended[1]) + "]}"
+                           : "null") +
            ",\"clockSeeds\":[";
     for (std::size_t i = 0; i < r.clockSeeds.size(); ++i) out += (i ? "," : "") + jsonString(r.clockSeeds[i]);
     out += "],\"generators\":[";

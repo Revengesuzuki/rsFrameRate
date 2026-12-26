@@ -118,7 +118,7 @@ std::string scan(Config config) {
     if (unreliable > 0)
         out += "# " + std::to_string(unreliable) +
                " left out: they change from run to run, depend on random numbers, or don't exist at every rate.\n";
-    for (const auto& line : seedNote(report)) out += "# " + line + "\n";
+    for (const auto& line : disagreementNote(report)) out += "# " + line + "\n";
     if (moved.empty()) return out + "# Nothing to watch. Does the scenario need [input]?\n";
 
     out += "[watch]\n";

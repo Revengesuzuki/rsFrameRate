@@ -99,7 +99,7 @@ Report judge(const Config& config, std::vector<Recording>& runs) {
         for (auto& r : runOtherSeeds(config)) runs.push_back(std::move(r));
         report = compareRuns(config, runs);
     }
-    if (report.runsDisagree() && report.newSeeds.empty()) {
+    if (report.runsDisagree() && report.newSeeds.empty() && !report.clockedScale) {
         auto lines = randomLines((config.dir / config.project).lexically_normal());
         report.generators = std::move(lines.generators);
         report.clockSeeds = std::move(lines.clocks);

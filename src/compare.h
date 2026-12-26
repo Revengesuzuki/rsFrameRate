@@ -74,6 +74,14 @@ struct MovedChange {
     double at = 0, reference = 0;
 };
 
+// Slow motion that began at the same moment in two runs at one rate, and ended at different
+// ones. The second run takes more real time, so that is what the real clock does.
+struct ClockedScale {
+    int rate = 0;
+    double began = 0;
+    double ended[2] = {0, 0};  // 0 when it went on until the run was over
+};
+
 struct Report {
     std::vector<int> rates;
     int reference = 0;
@@ -81,6 +89,7 @@ struct Report {
     std::vector<Finding> findings;
     std::vector<MovedChange> sceneChanges;  // the first one at each rate, if a finding depends on it
     std::vector<MovedChange> timeScales;    // the same for Engine.time_scale
+    std::optional<ClockedScale> clockedScale;  // only when two runs disagree
     std::vector<std::string> newSeeds;  // random generators with another seed in every run, "" is the global one
     std::vector<std::string> clockSeeds;  // without such a proof, lines of the project that take a seed from the clock
     std::vector<std::string> generators;  // the same for lines that make one

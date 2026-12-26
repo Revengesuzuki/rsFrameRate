@@ -286,6 +286,25 @@ void findOneEvent(Finding& f, const Config& config, const std::vector<Series>& r
             }
         }
         if (!moment) return;
+        // The run may have lost some time before that, too little for a finding. A ball that
+        // loses a little at each wall gets here at the second one, because the way back turns
+        // the distance around. A lead that was there from the start is only the sampling.
+        std::vector<double> before;
+        for (const Sample& s : distance)
+            if (const double v = speed(s.t); s.t < *moment - kNear && std::abs(v) > 0.8 * usual && std::abs(v) < 1.25 * usual)
+                before.push_back(s.v / v);
+        if (before.size() >= 8) {
+            double low = 1e300, high = -1e300;
+            for (int k = 0; k < 4; ++k) {  // the middle of each quarter, because the samples jump
+                const auto from = before.begin() + static_cast<std::ptrdiff_t>(before.size() * k / 4);
+                const auto to = before.begin() + static_cast<std::ptrdiff_t>(before.size() * (k + 1) / 4);
+                std::nth_element(from, from + (to - from) / 2, to);
+                low = std::min(low, from[(to - from) / 2]);
+                high = std::max(high, from[(to - from) / 2]);
+            }
+            // Steps of the physics and of the frames make up to a quarter of a frame.
+            if (high - low > 0.3 * std::abs(offset) / usual + frame / 4) return;
+        }
         if (rate == f.rate) {
             f.from = *moment;
             f.offset = offset;
@@ -503,6 +522,24 @@ bool askedForScales(const Recording& moved, const Recording& slow, double until)
         if (std::abs(a[i].t - b[i].t) > frames + kSameMoment) return false;
     // One of them may be over before it asks for the last one.
     return sameScales(moved, slow) && (a.size() == b.size() || (a.size() > both ? a : b)[both].t > until - frames);
+}
+
+// Slow motion that ends sooner or later in the second run at the same rate, although it began
+// at the same moment.
+std::optional<ClockedScale> clockedScale(const Recording& a, const Recording& b) {
+    const auto &x = a.timeScales, &y = b.timeScales;
+    const double frame = 1.0 / a.rate, over = std::min(a.lastTime(), b.lastTime());
+    const auto same = [&](std::size_t i) {
+        return i < x.size() && i < y.size() && std::abs(x[i].t - y[i].t) < frame / 2 && std::abs(x[i].scale - y[i].scale) < 1e-9;
+    };
+    std::size_t i = 0;
+    while (same(i)) ++i;
+    if (i == 0 || x[i - 1].scale >= 1) return std::nullopt;
+    const auto end = [&](const std::vector<TimeScale>& s) { return i < s.size() ? s[i].t : 0.0; };
+    const double first = end(x), second = end(y);
+    if (first == 0 && second == 0) return std::nullopt;
+    if (std::abs((first > 0 ? first : over) - (second > 0 ? second : over)) < 1.5 * frame) return std::nullopt;
+    return ClockedScale{a.rate, x[i - 1].t, {first, second}};
 }
 
 // Does a time scale last for the same number of drawn frames in both runs? Then the game
@@ -811,6 +848,9 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
             if (const auto it = other.find(generator); it != other.end() && it->second != seed) changed.insert(generator);
     }
     report.newSeeds.assign(changed.begin(), changed.end());
+    for (const int rate : config.rates)
+        if (!report.clockedScale && report.runsDisagree())
+            report.clockedScale = clockedScale(*find(runs, rate, 0), *find(runs, rate, 1));
     if (names.empty()) report.problems.push_back("the game reported no values");
 
     std::stable_sort(report.findings.begin(), report.findings.end(),
