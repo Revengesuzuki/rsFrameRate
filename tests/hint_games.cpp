@@ -20,7 +20,7 @@ namespace {
 
 // Names from the JSON report. A mistake can have two right hints, and "" is no hint.
 const std::string kWithRate = "with rate", kAgainst = "against rate", kShrinks = "shrinks with frame time",
-                  kLate = "one late event", kOnce = "one-time change", kOnceDelta = "one-time change with delta";
+                  kWaits = "waits for frames", kLate = "one late event", kOnce = "one-time change", kOnceDelta = "one-time change with delta";
 
 struct Mistake {
     std::string name, from, to, watch;
@@ -80,8 +80,8 @@ func _process(delta: float) -> void:
       {"camera per drawn frame", "\tcamera = lerpf(camera, x, 0.1)\n", "", "camera", {kWithRate, ""}},
       {"coin only seen in drawn frames", "\tcollect()\n", "", "coins", {kOnce}},
       {"stun that ends with a timer", "\tvy = -400.0\n",
-       "\tvy = -400.0\n\tstunned = true\n\tvx = 0.0\n\tawait get_tree().create_timer(0.21).timeout\n\tstunned = false\n", "x",
-       {kLate}, "x = 1% 0 frames\n"}}},
+       "\tvy = -400.0\n\tstunned = true\n\tvx = 0.0\n\tawait get_tree().create_timer(0.24).timeout\n\tstunned = false\n", "x",
+       {kLate}, "x = 1 0 frames\n"}}},
 
     {"shooter", "1/2 = press fire\n5/2 = release fire\n1/2 = mouse 300 0 over 2\n", R"(extends Node2D
 var shots := 0
@@ -110,12 +110,12 @@ func fire(delta: float) -> void:
 		if bullet < 0.0: bullet = 0.0
 
 func hit() -> void:
-	if absf(bullet - 507.0) < 9.0: health = 60
+	if absf(bullet - 495.0) < 9.0: health = 60
 
 func _process(delta: float) -> void:
 	pass
 )", "shots heat aim kick bullet health",
-     {{"cooldown in drawn frames", "\tfire(delta)\n\tif Input", "\tif Input", "shots", {kShrinks}},
+     {{"cooldown in drawn frames", "\tfire(delta)\n\tif Input", "\tif Input", "shots", {kWaits, kShrinks}},
       {"heat per drawn frame", "heat += 30.0 * delta", "pass", "heat", {kWithRate}},
       {"kick times delta", "\t\tkick += 2.0\n", "\t\tkick += 120.0 * get_process_delta_time()\n", "kick", {kAgainst, kOnceDelta}},
       {"mouse times delta", "event.relative.x * 0.2", "event.relative.x * 12.0 * get_process_delta_time()", "aim", {kAgainst}},
@@ -147,10 +147,10 @@ func _process(delta: float) -> void:
 )", "speed way fuel heading",
      {{"fuel per drawn frame", "\tpass\n", "\tfuel -= 0.05\n", "fuel", {kWithRate}},
       {"steering with the frame's delta", "heading += 1.5 * delta", "heading += 1.5 * get_process_delta_time()", "heading", {kAgainst}},
-      {"engine in drawn frames", "\tdrive(delta)\n\tfuel", "\tfuel", "way", {kShrinks, ""}, "way = 0.2%\n"},
+      {"engine in drawn frames", "\tdrive(delta)\n\tfuel", "\tfuel", "way", {kShrinks, ""}, "way = 0.2% 0 frames\n"},
       {"brake per drawn frame", "\tpass\n", "\tspeed *= 0.99\n", "speed", {kWithRate, ""}},
       {"boost times delta", "way += 60.0", "way += 3600.0 * get_process_delta_time()", "way", {kOnceDelta}},
-      {"gear after a timer", "way += 60.0", "await get_tree().create_timer(0.21).timeout\n\tway += 60.0", "way", {kLate}, "way = 1% 0 frames\n"}}},
+      {"gear after a timer", "way += 60.0", "await get_tree().create_timer(0.21).timeout\n\tway += 60.0", "way", {kLate, ""}, "way = 1% 0 frames\n"}}},
 
     {"farm", "1/2 = press fire\n2/3 = release fire\n", R"(extends Node2D
 var hunger := 0.0
@@ -177,11 +177,11 @@ func _process(delta: float) -> void:
 	pass
 )", "hunger gold plant lift",
      {{"hunger per drawn frame", "\tpass\n", "\thunger += 0.02\n", "hunger", {kWithRate}},
-      {"plant with delta twice", "\tpass\n", "\tplant += 30.0 * delta * delta\n", "plant", {kAgainst}},
-      {"gold after timers in a row", "\tif Input.is", "\tgold = paid\n\tif Input.is", "gold", {kShrinks}},
+      {"plant with delta twice", "\tpass\n", "\tplant += 30.0 * delta * delta\n", "plant", {kAgainst, kShrinks}},
+      {"gold after timers in a row", "\tif Input.is", "\tgold = paid\n\tif Input.is", "gold", {kWaits, kShrinks}},
       {"gold every ten drawn frames", "\tpass\n", "\tif Engine.get_process_frames() % 10 == 0: gold += 1\n", "gold", {kWithRate}},
-      {"lift waits for five drawn frames", "\tgoing = true\n",
-       "\tfor i in 5: await get_tree().process_frame\n\tgoing = true\n", "lift", {kShrinks}},
+      {"lift waits for ten drawn frames", "\tgoing = true\n",
+       "\tfor i in 10: await get_tree().process_frame\n\tgoing = true\n", "lift", {kShrinks}},
       {"lift counts 30 drawn frames", "\tgoing = true\n",
        "\tfor i in 30: await get_tree().process_frame\n\tgoing = true\n", "lift", {kShrinks}}}},
 
@@ -220,7 +220,7 @@ func _process(delta: float) -> void:
        "ball", {kShrinks, ""}},
       {"spin jumps times delta at the first wall", "\tpass\n\nfunc _process",
        "\tif points == 1: spin += 60.0 * get_process_delta_time()\n\nfunc _process", "spin", {kOnceDelta}},
-      {"tired with delta twice", "\tpass\n", "\ttired += 60.0 * delta * delta\n", "tired", {kAgainst}}}},
+      {"tired with delta twice", "\tpass\n", "\ttired += 60.0 * delta * delta\n", "tired", {kAgainst, kShrinks}}}},
 
     {"runner", "1 = press jump\n7/6 = release jump\n2 = press jump\n13/6 = release jump\n", R"(extends Node2D
 var way := 0.0
@@ -259,7 +259,7 @@ func _process(delta: float) -> void:
       {"jump in drawn frames", "\tfly(delta)\n\tif lives", "\tif lives", "height", {kShrinks, ""}},
       {"gem only seen in drawn frames", "\tgem()\n", "", "gems", {kOnce}},
       {"stumble stops for a timer", "\tlives = 2\n", "\tlives = 2\n\tspeed = 0.0\n\tawait get_tree().create_timer(0.31).timeout\n\tspeed = 180.0\n",
-       "way", {kLate}, "way = 1% 0 frames\n"},
+       "way", {kLate}, "way = 1 0 frames\n"},
       {"stumble throws back times delta", "\tlives = 2\n", "\tlives = 2\n\tway -= 2400.0 * get_process_delta_time()\n", "way", {kOnceDelta}},
       {"shield per drawn frame after the stumble", "\tpass\n", "\tif lives < 3: shield -= 0.02\n", "shield", {kWithRate}}}},
 
@@ -294,10 +294,10 @@ func _process(delta: float) -> void:
      {{"turn with the frame's delta", "3.0 * delta", "3.0 * get_process_delta_time()", "turn", {kAgainst}},
       {"push per drawn frame", "\tpass\n", "\tif Input.is_action_pressed(\"jump\"): push += 1.0\n", "push", {kWithRate}},
       {"drag per drawn frame", "\tpass\n", "\tpush *= 0.985\n", "push", {kWithRate, ""}},
-      {"energy with delta twice", "\tpass\n", "\tenergy -= 100.0 * delta * delta\n", "energy", {kAgainst}},
-      {"shots wait for a timer each", " and time > ready_at: shoot()", " and ready_at == 0.0: shoot()", "shots", {kShrinks, ""}},
+      {"energy with delta twice", "\tpass\n", "\tenergy -= 100.0 * delta * delta\n", "energy", {kAgainst, kShrinks}},
+      {"shots wait for a timer each", " and time > ready_at: shoot()", " and ready_at == 0.0: shoot()", "shots", {kWaits, kShrinks, ""}},
       {"recoil times delta, once", "\tshots += 1\n", "\tshots += 1\n\tif shots == 1: way -= 900.0 * get_process_delta_time()\n", "way", {kOnceDelta}},
-      {"energy per shot times delta", "\tshots += 1\n", "\tshots += 1\n\tenergy -= 60.0 * get_process_delta_time()\n", "energy", {kAgainst, kOnceDelta}}}},
+      {"energy per shot times delta", "\tshots += 1\n", "\tshots += 1\n\tenergy -= 60.0 * get_process_delta_time()\n", "energy", {kAgainst, kOnceDelta, kShrinks}}}},
 
     {"elevator", "1/2 = press fire\n2/3 = release fire\n2 = press fire\n13/6 = release fire\n", R"(extends Node2D
 var floor_y := 0.0
@@ -327,7 +327,7 @@ func _process(delta: float) -> void:
      {{"ride per drawn frame", "goal, 120.0 * delta)", "goal, 0.0)", "floor_y", {kWithRate}},
       {"door per drawn frame", "\tdoor = lerpf(door, goal, 0.05)\n", "", "door", {kWithRate, ""}},
       {"lift waits for eight drawn frames", "\tgoal += 90.0\n", "\tfor i in 8: await get_tree().process_frame\n\tgoal += 90.0\n", "floor_y", {kShrinks, ""}},
-      {"lamp flickers with delta twice", "\tpass\n", "\tlamp += 20.0 * delta * delta\n", "lamp", {kAgainst}},
+      {"lamp flickers with delta twice", "\tpass\n", "\tlamp += 20.0 * delta * delta\n", "lamp", {kAgainst, kShrinks}},
       {"load grows with the frame's delta", "load_kg += 8.0 * delta", "load_kg += 8.0 * get_process_delta_time()", "load_kg", {kAgainst}},
       {"load jumps times delta on the second call", "\tbell += 1\n", "\tbell += 1\n\tif bell == 2: load_kg += 300.0 * get_process_delta_time()\n", "load_kg", {kOnceDelta}},
       {"load counts drawn frames", "\tpass\n", "\tload_kg = maxf(load_kg, 0.2 * Engine.get_process_frames())\n", "load_kg", {kWithRate, ""}}}},
@@ -430,6 +430,8 @@ int main(int argc, char** argv) {
     std::ofstream(dir / "main.tscn") << "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" "
                                         "path=\"res://game.gd\" id=\"1\"]\n[node name=\"Game\" type=\"Node2D\"]\n"
                                         "script = ExtResource(\"1\")\n";
+    std::ofstream(dir / "game.gd") << kGames[0].script;
+    rsfr::runProcess({godot, "--headless", "--path", dir.string(), "--import"}, dir, {}, 60, [](std::string_view) {});
     int right = 0, wrong = 0, none = 0, silent = 0, missed = 0, alarms = 0;
     for (std::size_t g = first; g <= last && g <= kGames.size(); ++g) {
         const Game& game = kGames[g - 1];

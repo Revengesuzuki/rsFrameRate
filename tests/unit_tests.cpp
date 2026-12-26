@@ -253,6 +253,31 @@ void testOneLateEvent() {
     const auto spawned = only([](double t, int rate) { return t < 1 ? 0.0 : rate == 30 ? 470.0 : 477.0; });
     CHECK(spawned.growth == Growth::Once);
 
+    // A right part next to a fixed step per frame, also when both are counted in whole numbers.
+    const auto part = compareRuns(basic(), play(basic(), [](double, double dt, double v) { return v + 3 * dt + 0.05; }));
+    CHECK(part.findings.at(0).growth == Growth::WithRate && has(asText(part), "Part of it follows the frame rate"));
+    const auto coins = compareRuns(basic(), play(basic(), [](double t, double dt, double) {
+        return std::floor(t / 0.1 + 1e-6) + std::floor(t / dt / 10 + 1e-6);
+    }));
+    CHECK(coins.findings.at(0).growth == Growth::WithRate);
+
+    // A cooldown of 0.1 s that is only looked at in drawn frames, and one that is just shorter
+    // at some rates. No wait explains the second one.
+    auto shots = [](double wait30, double wait60, double wait144, double wait240) {
+        return compareRuns(basic(), play(basic(), [=](double t, double dt, double) {
+            return std::floor(t / (dt > 0.03 ? wait30 : dt > 0.01 ? wait60 : dt > 0.005 ? wait144 : wait240) + 1e-6);
+        })).findings.at(0);
+    };
+    CHECK(shots(4 / 30.0, 7 / 60.0, 15 / 144.0, 25 / 240.0).growth == Growth::Waits);
+    CHECK(shots(4 / 30.0, 7 / 60.0, 15 / 144.0, 19 / 240.0).growth != Growth::Waits);
+    CHECK(shots(0.1, 7 / 60.0, 8 / 60.0, 9 / 60.0).growth != Growth::Waits);
+
+    // Something waits for 30 drawn frames and then moves on at the right speed.
+    const auto waits = compareRuns(basic(), play(basic(), [](double t, double dt, double) {
+        return std::max(0.0, t - 0.5 - 30 * dt);
+    }, 3));
+    CHECK(waits.findings.at(0).growth == Growth::Shrinks);
+
     // A walk from tile to tile, where each tile begins in the frame after the last one ended.
     const auto tiles = compareRuns(basic(), play(basic(), [](double t, double dt, double) {
         const double tile = 0.25 + dt, n = std::floor(t / tile);
