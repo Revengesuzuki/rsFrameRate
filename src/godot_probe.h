@@ -3,27 +3,96 @@
 
 namespace rsfr {
 
-// Both scripts are written to a temporary folder and passed to Godot with --script, so
+// These scripts are written to a temporary folder and passed to Godot with --script, so
 // nothing is added to the project. Godot only takes scripts here, not C++.
 
 // A project can turn every GDScript warning into an error, and that counts for the probe
 // too. So this one has no warnings, and it loads the probe while warnings are off.
 inline constexpr const char* kGodotStart = R"gd(extends SceneTree
 
+var key: String = "debug/gdscript/warnings/enable"
+var before: Variant = ProjectSettings.get_setting(key, true)
+
 # Before the autoloads are created, because they may draw random numbers too.
 func _init() -> void:
 	seed(OS.get_cmdline_user_args()[3].to_int())
+	if OS.get_cmdline_user_args().size() < 5:
+		return
+	# The script that fixes the seeds has to be the first autoload. Only then can it load
+	# scripts that name the others, and none of them has started yet.
+	stop_warnings()
+	var others: Dictionary = {}
+	for p: Dictionary in ProjectSettings.get_property_list():
+		var setting: String = p["name"]
+		if setting.begins_with("autoload/"):
+			others[setting] = ProjectSettings.get_setting(setting)
+	for setting: String in others:
+		ProjectSettings.set_setting(setting, null)
+	ProjectSettings.set_setting("autoload/RsFrameRateSeeds", OS.get_cmdline_user_args()[4])
+	for setting: String in others:
+		ProjectSettings.set_setting(setting, others[setting])
 
-func _initialize() -> void:
-	var key: String = "debug/gdscript/warnings/enable"
-	var before: Variant = ProjectSettings.get_setting(key, true)
+func stop_warnings() -> void:
 	ProjectSettings.set_setting(key, false)
 	# Without it newer versions see the change only in the next frame.
 	var _sent: Error = ProjectSettings.emit_signal("settings_changed")
+
+func _initialize() -> void:
+	stop_warnings()
 	var script: GDScript = load(OS.get_cmdline_user_args()[2])
 	ProjectSettings.set_setting(key, before)
 	var probe: Object = script.call("new")
 	var _nothing: Variant = probe.call("begin", self)
+)gd";
+
+// Every new seed that a script asks for comes from the global random numbers instead, and those
+// start from the same seed in every run. The scripts are only changed in memory.
+inline constexpr const char* kGodotSeeds = R"gd(extends Node
+
+var kept := []  # or the project would load them again
+
+func _init() -> void:
+	var texts := {}
+	var own := false  # the project has a method called randomize
+	for path in scripts("res://"):
+		texts[path] = FileAccess.get_file_as_string(path)
+		own = own or RegEx.create_from_string("func\\s+randomize\\b").search(texts[path]) != null
+	var changes := {"\\bRandomNumberGenerator\\s*\\.\\s*new\\s*\\(\\s*\\)":
+		"(str_to_var('Object(RandomNumberGenerator,\"seed\":%d)' % randi()) as RandomNumberGenerator)"}
+	if not own:
+		changes["\\.\\s*randomize\\s*\\(\\s*\\)"] = ".set_seed(randi())"
+		changes["\\brandomize\\s*\\(\\s*\\)"] = "pass"
+	for path in texts:
+		var text: String = texts[path]
+		for pattern in changes:
+			text = RegEx.create_from_string(pattern).sub(text, changes[pattern], true)
+		if text == texts[path]:
+			continue
+		var script = load(path)
+		if not script is GDScript:
+			continue
+		script.source_code = text
+		if script.reload(true) != OK:
+			script.source_code = texts[path]
+			script.reload(true)
+		kept.append(script)
+
+# The Engine would keep them for too long. Godot 4.3 then crashes when it quits.
+func _ready() -> void:
+	get_tree().root.set_meta("rsframerate_scripts", kept)
+	queue_free()
+
+func scripts(folder: String) -> Array:
+	var found := []
+	if FileAccess.file_exists(folder.path_join(".gdignore")):
+		return found
+	for file in DirAccess.get_files_at(folder):
+		if file.get_extension() == "gd":
+			found.append(folder.path_join(file))
+	for next in DirAccess.get_directories_at(folder):
+		if not next.begins_with("."):
+			found.append_array(scripts(folder.path_join(next)))
+	return found
 )gd";
 
 inline constexpr const char* kGodotProbe = R"gd(extends RefCounted

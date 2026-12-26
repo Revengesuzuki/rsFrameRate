@@ -86,9 +86,7 @@ Lines randomLines(const fs::path& project) {
     return out;
 }
 
-}  // namespace
-
-Report judge(const Config& config, std::vector<Recording>& runs) {
+Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
     Report report = compareRuns(config, runs);
     if (config.engine != Config::Godot) return report;
     if (const auto rates = movedChanges(config, runs); report.count(Finding::Different) > 0 && !rates.empty()) {
@@ -115,6 +113,37 @@ Report judge(const Config& config, std::vector<Recording>& runs) {
         report.generators = std::move(lines.generators);
         report.clockSeeds = std::move(lines.clocks);
     }
+    return report;
+}
+
+// What two runs with the same seeds say about the values on which the others disagreed. What
+// the others are sure about stays, and a difference is always worth more.
+void addFixedSeeds(const Config& config, Report& report, const Report& fixed) {
+    bool any = false;
+    for (const Finding& f : fixed.findings) {
+        const auto old = std::find_if(report.findings.begin(), report.findings.end(), [&](const Finding& o) { return o.name == f.name; });
+        if (old == report.findings.end() || f.verdict == Finding::NotChecked) continue;
+        if (old->verdict != Finding::NotChecked && (old->verdict == Finding::Different || f.verdict != Finding::Different)) continue;
+        *old = f;
+        old->seedsFixed = any = true;
+    }
+    if (!any) return;
+    if (!fixed.sceneChanges.empty()) report.sceneChanges = fixed.sceneChanges;
+    if (!fixed.timeScales.empty()) report.timeScales = fixed.timeScales;
+    report.drawn = fixed.drawn;
+    report.reads = fixed.reads;
+    sortFindings(config, report);
+}
+
+}  // namespace
+
+Report judge(const Config& config, std::vector<Recording>& runs) {
+    Report report = judgeRuns(config, runs);
+    if (!report.runsDisagree() || (report.newSeeds.empty() && report.generators.empty())) return report;
+    Config fixed = config;
+    fixed.fixSeeds = true;
+    auto again = runAll(fixed);
+    addFixedSeeds(config, report, judgeRuns(fixed, again));
     return report;
 }
 

@@ -48,6 +48,7 @@ struct Config {
     std::vector<std::pair<std::string, std::string>> watch;  // name, node path:property
     std::vector<InputEvent> input;
     bool scan = false;  // record everything instead of [watch]
+    bool fixSeeds = false;  // new seeds in the game's scripts are the same in every run
 
     std::map<std::string, Allowance> allow;  // "*" replaces the default
 

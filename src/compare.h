@@ -49,6 +49,7 @@ struct Finding {
     bool runsDisagree = false;  // two runs at one rate, that is
     std::vector<int> moved;  // for Same: rates that only agree when the scene or the time scale changes at the same moment
     bool random = false;  // for NotChecked: another seed explains the difference
+    bool seedsFixed = false;  // the game takes a new seed in every run, so it was judged in runs without that
     bool dealt = false;   // for Same: only when every step has the same random numbers at every rate
     double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
@@ -116,5 +117,8 @@ std::vector<int> movedChanges(const Config& config, const std::vector<Recording>
 // `runs` holds two repeats per rate, and may hold runs with other random seeds and runs with
 // moved changes of the scene or of the time scale.
 Report compareRuns(const Config& config, const std::vector<Recording>& runs);
+
+// Puts the worst findings first and names the one that came before a single event.
+void sortFindings(const Config& config, Report& report);
 
 }  // namespace rsfr

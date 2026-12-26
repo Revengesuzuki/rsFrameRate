@@ -38,7 +38,7 @@ std::string lastSeen(const Finding& f) {
 }
 
 void addDifferent(std::string& out, const Report& r, const Finding& f) {
-    out += "DIFFERENT    " + f.name + "\n";
+    out += "DIFFERENT    " + f.name + (f.seedsFixed ? " (seeds fixed)" : "") + "\n";
     std::vector<std::string> rates;
     for (const int rate : r.rates) rates.push_back(std::to_string(rate) + " FPS");
     out += row("", rates);
@@ -119,9 +119,11 @@ std::vector<int> ratesOf(const std::vector<int>& rates, const std::vector<MovedC
 
 std::string movedNote(const Report& r, const Finding& f) {
     const bool scene = !ratesOf(f.moved, r.sceneChanges).empty(), scale = !ratesOf(f.moved, r.timeScales).empty();
-    if (f.dealt) return " (random numbers dealt again)";
-    if (scene && scale) return " (scene and time scale changes moved)";
-    return scene ? " (scene change moved)" : scale ? " (time scale change moved)" : "";
+    if (f.dealt) return f.seedsFixed ? " (seeds fixed, random numbers dealt again)" : " (random numbers dealt again)";
+    const std::string seeds = f.seedsFixed ? "seeds fixed" : "";
+    const std::string moved = scene && scale ? "scene and time scale changes moved" : scene ? "scene change moved" : scale ? "time scale change moved" : "";
+    if (seeds.empty() && moved.empty()) return "";
+    return " (" + seeds + (seeds.empty() || moved.empty() ? "" : ", ") + moved + ")";
 }
 
 void addChanges(std::string& out, const char* what, const Report& r, const std::vector<MovedChange>& changes) {
@@ -155,7 +157,9 @@ std::string list(const std::vector<double>& v) {
 std::vector<std::string> disagreementNote(const Report& r) {
     std::vector<std::string> out;
     constexpr std::size_t kMost = 3;
-    if (!r.runsDisagree()) return out;
+    const bool fixed = std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.seedsFixed; });
+    if (!r.runsDisagree() && !fixed) return out;
+    const char* again = "So the tool gave them the same seeds in every run and compared again.";
     if (r.clockedScale) {
         const auto& s = *r.clockedScale;
         const auto end = [](double t) { return t > 0 ? "ended at " + word(t) + " s" : std::string("did not end"); };
@@ -180,6 +184,7 @@ std::vector<std::string> disagreementNote(const Report& r) {
             out.push_back("A RandomNumberGenerator starts from a new seed in every run, unless the game sets one:");
             add(r.generators);
         }
+        if (fixed) out.push_back(again);
         return out;
     }
     out.push_back("Random numbers are the likely reason why two runs disagree:");
@@ -187,7 +192,7 @@ std::vector<std::string> disagreementNote(const Report& r) {
         out.push_back(r.newSeeds[i].empty() ? "The game picks a new seed in every run, most likely with randomize()."
                                             : r.newSeeds[i] + " starts from a new seed in every run.");
     if (r.newSeeds.size() > kMost) out.push_back("and " + std::to_string(r.newSeeds.size() - kMost) + " more");
-    out.push_back("With a fixed seed the runs can be compared.");
+    out.push_back(fixed ? again : "With a fixed seed the runs can be compared.");
     return out;
 }
 
@@ -199,7 +204,7 @@ std::string asText(const Report& r) {
             case Finding::Different: addDifferent(out, r, f); break;
             case Finding::NotChecked: out += "NOT CHECKED  " + f.name + ": " + f.reason + "\n"; break;
             case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
-            case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + "\n"; break;
+            case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
         }
     }
     addChanges(out, "scene", r, r.sceneChanges);
@@ -275,6 +280,7 @@ std::string asJson(const Report& r, const std::string& scenario) {
         if (const auto rates = ratesOf(f.moved, r.timeScales); !rates.empty())
             out += ",\"timeScaleMoved\":" + rateList(rates);
         if (f.random) out += std::string(",\"randomNumbers\":") + (f.dealt ? "\"dealt again\"" : "\"seed\"");
+        if (f.seedsFixed) out += ",\"seedsFixed\":true";
         if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {
             out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +

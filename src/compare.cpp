@@ -881,6 +881,27 @@ std::vector<int> movedChanges(const Config& config, const std::vector<Recording>
     return rates;
 }
 
+void sortFindings(const Config& config, Report& report) {
+    std::stable_sort(report.findings.begin(), report.findings.end(),
+                     [](const Finding& a, const Finding& b) {
+                         auto key = [](const Finding& f) {
+                             const int order = f.verdict == Finding::Different    ? 0
+                                               : f.verdict == Finding::NotChecked ? 1
+                                               : f.verdict == Finding::Same       ? 2
+                                                                                  : 3;
+                             return std::pair{order, order == 0 ? f.at.t : 0.0};
+                         };
+                         return key(a) < key(b);
+                     });
+
+    // A hit or a collision can follow from another value that was wrong before it. The
+    // findings are in the order of time, so the first one is the best place to look.
+    for (auto& f : report.findings)
+        if (const Finding& first = report.findings.front();
+            (f.growth == Growth::Once || f.growth == Growth::Late) && first.name != f.name && first.at.t < f.from - 2.0 / config.rates.front())
+            f.earlier = first.name;
+}
+
 Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     Report report;
     report.rates = config.rates;
@@ -982,24 +1003,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     }
     if (names.empty()) report.problems.push_back("the game reported no values");
 
-    std::stable_sort(report.findings.begin(), report.findings.end(),
-                     [](const Finding& a, const Finding& b) {
-                         auto key = [](const Finding& f) {
-                             const int order = f.verdict == Finding::Different    ? 0
-                                               : f.verdict == Finding::NotChecked ? 1
-                                               : f.verdict == Finding::Same       ? 2
-                                                                                  : 3;
-                             return std::pair{order, order == 0 ? f.at.t : 0.0};
-                         };
-                         return key(a) < key(b);
-                     });
-
-    // A hit or a collision can follow from another value that was wrong before it. The
-    // findings are in the order of time, so the first one is the best place to look.
-    for (auto& f : report.findings)
-        if (const Finding& first = report.findings.front();
-            (f.growth == Growth::Once || f.growth == Growth::Late) && first.name != f.name && first.at.t < f.from - 2.0 / config.rates.front())
-            f.earlier = first.name;
+    sortFindings(config, report);
     return report;
 }
 

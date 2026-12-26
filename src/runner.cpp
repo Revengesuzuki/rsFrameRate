@@ -147,10 +147,11 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
 #endif
     };
     const std::string program = programPath(c.godot, c.dir);
-    const std::vector<std::string> command = {
+    std::vector<std::string> command = {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
         (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
+    if (c.fixSeeds) command.push_back((temp / "seeds.gd").string());
 
     Tail tail;
     const auto r = runProcess(command, project, env, c.timeout,
@@ -227,6 +228,7 @@ void play(const Config& config, std::vector<Recording>& runs) {
                                      "\" --headless --path \"" + project.string() + "\" --import");
         std::ofstream(temp.path / "start.gd", std::ios::binary) << kGodotStart;
         std::ofstream(temp.path / "probe.gd", std::ios::binary) << kGodotProbe;
+        std::ofstream(temp.path / "seeds.gd", std::ios::binary) << kGodotSeeds;
     }
 
     std::atomic<std::size_t> next{0};
