@@ -95,6 +95,7 @@ func scripts(folder: String) -> Array:
 	return found
 )gd";
 
+// In two pieces, because MSVC takes no more than 16380 bytes in one.
 inline constexpr const char* kGodotProbe = R"gd(extends RefCounted
 
 class Probe extends Node:
@@ -244,7 +245,7 @@ class Probe extends Node:
 	func _physics_process(_delta: float) -> void:
 		deal("hits", steps)
 
-	# The end of the last physics step in the first `frames` frames.
+)gd" R"gd(	# The end of the last physics step in the first `frames` frames.
 	func step_time(frames: int) -> float:
 		var steps := float(Engine.physics_ticks_per_second)
 		return floorf(float(frames) / fps * steps + 1e-4) / steps
