@@ -2,6 +2,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,6 +36,7 @@ struct Recording {
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
     std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::vector<TimeScale> timeScales;  // what the game asked for
+    std::set<std::string> missing;  // watched nodes that never came
     std::string error;  // set when the run can't be used
 
     double lastTime() const { return frames.empty() ? 0 : frames.back().t; }

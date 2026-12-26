@@ -352,8 +352,7 @@ class Probe extends Node:
 		if n + shift >= roundi(cfg.seconds * fps):
 			for w in cfg.watch:
 				if not checked.has(w.name):
-					fail("%s: no node at '%s'" % [w.name, w.path])
-					return
+					out.store_line("missing " + w.name)
 			write_seeds()
 			out.store_line("done")
 			out.close()

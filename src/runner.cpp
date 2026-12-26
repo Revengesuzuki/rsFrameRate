@@ -169,6 +169,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             run.scanned[path] = line.substr(a + 1, b - a - 1);
         }
         else if (line.starts_with("scene ")) run.sceneChanges.push_back(toNumber(line.substr(6)).value_or(0));
+        else if (line.starts_with("missing ")) run.missing.insert(line.substr(8));
         else if (line.starts_with("scale ")) {
             const auto words = splitWords(line);
             auto number = [&](std::size_t i) { return i < words.size() ? toNumber(words[i]).value_or(0) : 0; };
@@ -249,6 +250,12 @@ std::vector<Recording> runAll(const Config& config) {
     for (const int rate : config.rates)
         for (int k = 0; k < 2; ++k) runs.push_back(planned(rate, k));
     play(config, runs);
+    // Some runs may not have a node because of random numbers. No run at all means that the
+    // path is wrong.
+    for (const auto& [name, path] : config.watch)
+        if (std::all_of(runs.begin(), runs.end(), [&](const Recording& r) { return r.missing.contains(name); }))
+            for (Recording& r : runs)
+                if (r.error.empty()) r.error = name + ": no node at '" + path + "'";
     return runs;
 }
 

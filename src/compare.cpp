@@ -73,6 +73,26 @@ void addMissedPeaks(const Series& s, double from, double to, double extra, Span&
     }
 }
 
+// The moment `slack` seconds before or after `t`. In slow motion everything takes longer, and
+// so does a distance that is allowed at full speed. There it counts in the time of the game.
+double momentAround(double t, double slack, bool after, const std::vector<TimeScale>& scales) {
+    // The first change that comes later, or the first one that is not earlier.
+    auto next = static_cast<std::size_t>(
+        std::partition_point(scales.begin(), scales.end(), [&](const TimeScale& c) { return after ? c.t <= t : c.t < t; }) -
+        scales.begin());
+    for (double at = t, left = slack;;) {
+        const double speed = next == 0 ? 1.0 : std::clamp(scales[next - 1].scale, 0.0, 1.0);
+        const bool last = after ? next == scales.size() : next == 0;
+        const double end = last ? 1e300 : scales[after ? next : next - 1].t;
+        const double game = last ? 1e300 * speed : std::abs(end - at) * speed;
+        if (left <= game && speed > 0) return after ? at + left / speed : at - left / speed;
+        if (last) return after ? 1e300 : -1e300;
+        left -= game;
+        at = end;
+        after ? ++next : --next;
+    }
+}
+
 constexpr double kSameMoment = 1e-6;
 constexpr const char* kRunLength = "(length of the run)";
 
@@ -354,6 +374,7 @@ double farthest(const Series& run, int runRate, const Series& ref, int refRate, 
 bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<Recording>& runs,
                       const std::vector<Series>& byRate, const Series& ref, double magnitude) {
     const Allowance& allow = config.allowanceFor(f.name);
+    const auto& scales = find(runs, config.reference, 0)->timeScales;
     double rates = 0, seeds = 0, first = 1e300;
     for (std::size_t i = 0; i < byRate.size(); ++i)
         rates = std::max(rates, farthest(byRate[i], config.rates[i], ref, config.reference, allow));
@@ -362,7 +383,7 @@ bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<
         const auto it = r.values.find(f.name);
         if (it == r.values.end()) continue;
         const Series s = allow.period > 0 ? unwrap(it->second, allow.period) : it->second;
-        if (const auto d = firstDeparture(s, r.rate, ref, config.reference, allow, magnitude))
+        if (const auto d = firstDeparture(s, r.rate, ref, config.reference, allow, magnitude, scales))
             first = std::min(first, d->t);
         seeds = std::max(seeds, farthest(s, r.rate, ref, config.reference, allow));
     }
@@ -451,8 +472,8 @@ bool explainedByMoves(const std::string& name, const Config& config, const std::
     if (allow.period > 0) again = unwrap(std::move(again), allow.period);
     if (rate == fast) dropLastMoments(again, there, slack);
     for (int k = 0; k < 2; ++k)
-        if (rate == fast ? firstDeparture(again, rate, series[k][ref], config.reference, allow, magnitude)
-                         : firstDeparture(series[k][i], rate, again, config.reference, allow, magnitude))
+        if (rate == fast ? firstDeparture(again, rate, series[k][ref], config.reference, allow, magnitude, find(runs, config.reference, 0)->timeScales)
+                         : firstDeparture(series[k][i], rate, again, config.reference, allow, magnitude, slower.timeScales))
             return false;
     return true;
 }
@@ -464,6 +485,14 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     const Allowance& allow = config.allowanceFor(name);
 
     const double magnitude = magnitudeOf(name, *find(runs, config.reference, 0));
+    const auto& scales = find(runs, config.reference, 0)->timeScales;
+
+    for (const int rate : config.rates)
+        if (find(runs, rate, 0)->values.contains(name) != find(runs, rate, 1)->values.contains(name)) {
+            f.reason = "only one of two runs at " + std::to_string(rate) + " FPS reported it";
+            f.runsDisagree = true;
+            return f;
+        }
 
     // series[repeat][rate]
     std::vector<Series> series[2];
@@ -492,7 +521,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     // Two runs at one rate must agree before two rates can be compared.
     for (std::size_t i = 0; i < config.rates.size(); ++i) {
         const int rate = config.rates[i];
-        if (const auto d = firstDeparture(series[1][i], rate, series[0][i], rate, allow, magnitude)) {
+        if (const auto d = firstDeparture(series[1][i], rate, series[0][i], rate, allow, magnitude, find(runs, rate, 0)->timeScales)) {
             f.reason = "two runs at " + std::to_string(rate) + " FPS already disagree at t=" +
                        word(d->t) + (d->ended ? "" : " (" + word(d->nearest) + " and " + word(d->value) + ")");
             f.runsDisagree = true;
@@ -508,8 +537,8 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         const int rate = config.rates[i];
         for (auto& s : series)
             dropLastMoments(s[i], find(runs, config.reference, 0)->sceneChanges, allow.frames / std::min(rate, config.reference));
-        const auto a = firstDeparture(series[0][i], rate, series[0][ref], config.reference, allow, magnitude);
-        const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow, magnitude);
+        const auto a = firstDeparture(series[0][i], rate, series[0][ref], config.reference, allow, magnitude, scales);
+        const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow, magnitude, scales);
         if (a.has_value() != b.has_value()) {
             f.reason = "only one of two runs at " + std::to_string(rate) + " FPS is different";
             f.runsDisagree = true;
@@ -556,7 +585,8 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
 }  // namespace
 
 std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
-                                        int refRate, const Allowance& allow, double magnitude) {
+                                        int refRate, const Allowance& allow, double magnitude,
+                                        const std::vector<TimeScale>& scales) {
     const double frame = 1.0 / std::min(runRate, refRate);
     const double slack = allow.frames * frame;
     // Floating point noise is never a finding.
@@ -572,8 +602,9 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
 
     for (const Sample& s : run) {
         if (s.t < ref.front().t - kSameMoment || s.t > until + kSameMoment) continue;
-        Span r = spanBetween(ref, s.t - slack, s.t + slack);
-        addMissedPeaks(ref, s.t - slack, s.t + slack, std::min(slack, frame), r);
+        const double from = momentAround(s.t, slack, false, scales), to = momentAround(s.t, slack, true, scales);
+        Span r = spanBetween(ref, from, to);
+        addMissedPeaks(ref, from, to, std::min(slack, frame), r);
         double v = s.v;
         if (allow.period > 0) {
             const double middle = (r.low + r.high) / 2;
