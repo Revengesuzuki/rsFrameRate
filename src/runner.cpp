@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "runner.h"
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <fstream>
@@ -100,7 +101,9 @@ long long seedOf(const Config& c, const Recording& run) {
 std::string probeSettings(const Config& c, const Recording& run) {
     std::string s = "{\"fps\":" + std::to_string(run.rate) + ",\"seconds\":" + exact(c.seconds) +
                     ",\"seed\":" + std::to_string(seedOf(c, run)) + ",\"scene\":" + jsonString(c.scene) +
-                    ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"watch\":[";
+                    ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"scenes\":[";
+    for (std::size_t i = 0; i < run.sceneChanges.size(); ++i) s += (i ? "," : "") + exact(run.sceneChanges[i]);
+    s += "],\"like\":" + std::to_string(run.like) + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
              ",\"path\":" + jsonString(c.watch[i].second) + "}";
@@ -119,11 +122,12 @@ std::string probeSettings(const Config& c, const Recording& run) {
 
 void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const fs::path project = (c.dir / c.project).lexically_normal();
-    const auto id = std::to_string(run.rate) + "-" + std::to_string(run.repeat);
+    const auto id = std::to_string(run.rate) + "-" + std::to_string(run.repeat) + "-" + std::to_string(run.like);
     const fs::path settings = temp / (id + ".json"), output = temp / (id + ".txt");
     const fs::path home = temp / (id + "-user");
     fs::create_directory(home);
     std::ofstream(settings, std::ios::binary) << probeSettings(c, run);
+    run.sceneChanges.clear();  // from here on what this run does
 
     // An empty user:// for every run: old save games can't change the result,
     // and the run can't touch them.
@@ -160,6 +164,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             paths[line.substr(6, a - 6)] = path;
             run.scanned[path] = line.substr(a + 1, b - a - 1);
         }
+        else if (line.starts_with("scene ")) run.sceneChanges.push_back(toNumber(line.substr(6)).value_or(0));
         else if (line.starts_with("seed ")) {
             const auto tab = line.find('\t');
             run.seeds[line.substr(5, tab - 5)] = line.substr(tab + 1);
@@ -236,6 +241,19 @@ std::vector<Recording> runAll(const Config& config) {
         for (int k = 0; k < 2; ++k) runs.push_back(planned(rate, k));
     play(config, runs);
     return runs;
+}
+
+std::vector<Recording> runMovedScenes(const Config& config, const std::vector<Recording>& runs,
+                                      const std::vector<int>& rates) {
+    std::vector<Recording> moved;
+    for (const int rate : rates) {
+        moved.push_back(planned(std::max(rate, config.reference), kMovedScenes));
+        moved.back().like = std::min(rate, config.reference);
+        for (const auto& run : runs)
+            if (run.repeat == 0 && run.rate == moved.back().like) moved.back().sceneChanges = run.sceneChanges;
+    }
+    play(config, moved);
+    return moved;
 }
 
 std::vector<Recording> runOtherSeeds(const Config& config) {

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <set>
 
@@ -369,6 +370,56 @@ bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<
     return first <= f.at.t + slack && seeds >= rates / 2;
 }
 
+// The scene changes that two runs have in common, one by one.
+bool sameUntil(const std::vector<double>& a, const std::vector<double>& b, double slack) {
+    return std::equal(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(std::min(a.size(), b.size())), b.begin(),
+                      [&](double x, double y) { return std::abs(x - y) <= slack; });
+}
+
+// What happens just before a scene ends may come a frame later in the reference run, and
+// there the scene is gone by then.
+void dropLastMoments(Series& s, const std::vector<double>& sceneEnds, double slack) {
+    Series kept;
+    std::copy_if(s.begin(), s.end(), std::back_inserter(kept), [&](const Sample& x) {
+        return std::none_of(sceneEnds.begin(), sceneEnds.end(), [&](double end) {
+            return x.t > end - slack - kSameMoment && x.t < end - kSameMoment;
+        });
+    });
+    if (!kept.empty()) s = std::move(kept);
+}
+
+// A game that calls reload_current_scene() gets the new scene when the drawn frame is over.
+// At 30 FPS that can be a physics step later than at 60, and a player who holds a key ends up
+// one step behind. That is the case when nothing is left of the difference as soon as the
+// scenes of the faster run change at the moments of the slower one. A change that comes later
+// than the allowed frames is not only waiting for a frame.
+bool explainedByScenes(const std::string& name, const Config& config, const std::vector<Recording>& runs,
+                       int rate, const std::vector<Series> (&series)[2], std::size_t i, std::size_t ref,
+                       double until, double magnitude) {
+    const Allowance& allow = config.allowanceFor(name);
+    const double slack = allow.frames / std::min(rate, config.reference) + kSameMoment;
+    const int fast = std::max(rate, config.reference), slow = std::min(rate, config.reference);
+    const auto moved = std::find_if(runs.begin(), runs.end(), [&](const Recording& r) {
+        return r.repeat == kMovedScenes && r.rate == fast && r.like == slow && r.error.empty();
+    });
+    if (moved == runs.end()) return false;
+    const auto& there = find(runs, slow, 0)->sceneChanges;
+    if (!sameUntil(there, find(runs, fast, 0)->sceneChanges, slack)) return false;
+    if (moved->sceneChanges.size() != there.size() || !sameUntil(there, moved->sceneChanges, slack)) return false;
+    const auto it = moved->values.find(name);
+    if (it == moved->values.end()) return false;
+    Series again = it->second;
+    while (!again.empty() && again.back().t > until + kSameMoment) again.pop_back();
+    if (again.empty()) return false;
+    if (allow.period > 0) again = unwrap(std::move(again), allow.period);
+    if (rate == fast) dropLastMoments(again, there, slack);
+    for (int k = 0; k < 2; ++k)
+        if (rate == fast ? firstDeparture(again, rate, series[k][ref], config.reference, allow, magnitude)
+                         : firstDeparture(series[k][i], rate, again, config.reference, allow, magnitude))
+            return false;
+    return true;
+}
+
 Finding check(const std::string& name, const Config& config, const std::vector<Recording>& runs,
               double until) {
     Finding f;
@@ -412,17 +463,24 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         }
     }
 
+    const bool moved = std::any_of(series[0].begin(), series[0].end(), [](const Series& s) { return spanOf(s).size() > 0; });
     const std::size_t ref = static_cast<std::size_t>(
         std::find(config.rates.begin(), config.rates.end(), config.reference) - config.rates.begin());
     for (std::size_t i = 0; i < config.rates.size(); ++i) {
         if (i == ref) continue;
         const int rate = config.rates[i];
+        for (auto& s : series)
+            dropLastMoments(s[i], find(runs, config.reference, 0)->sceneChanges, allow.frames / std::min(rate, config.reference));
         const auto a = firstDeparture(series[0][i], rate, series[0][ref], config.reference, allow, magnitude);
         const auto b = firstDeparture(series[1][i], rate, series[1][ref], config.reference, allow, magnitude);
         if (a.has_value() != b.has_value()) {
             f.reason = "only one of two runs at " + std::to_string(rate) + " FPS is different";
             f.runsDisagree = true;
             return f;
+        }
+        if (a && explainedByScenes(name, config, runs, rate, series, i, ref, until, magnitude)) {
+            f.moved.push_back(rate);
+            continue;
         }
         if (a && (f.rate == 0 || a->t < f.at.t)) {
             f.rate = rate;
@@ -431,11 +489,10 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     }
 
     if (f.rate == 0) {
-        bool moved = false;
-        for (const auto& s : series[0]) moved = moved || spanOf(s).size() > 0;
         f.verdict = moved ? Finding::Same : Finding::Still;
         return f;
     }
+    f.moved.clear();
     if (explainedBySeeds(f, config, runs, series[0], series[0][ref], magnitude)) {
         Finding unknown;
         unknown.name = name;
@@ -517,6 +574,16 @@ int Report::exitCode() const {
     return 0;
 }
 
+std::vector<int> movedScenes(const Config& config, const std::vector<Recording>& runs) {
+    std::vector<int> rates;
+    const Recording* ref = find(runs, config.reference, 0);
+    for (const int rate : config.rates) {
+        const Recording* run = find(runs, rate, 0);
+        if (ref && run && !sameUntil(run->sceneChanges, ref->sceneChanges, kSameMoment)) rates.push_back(rate);
+    }
+    return rates;
+}
+
 Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     Report report;
     report.rates = config.rates;
@@ -537,7 +604,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     std::set<std::string> names;
     double until = report.seconds;
     for (const auto& run : runs) {
-        if (run.repeat >= kOtherSeeds) continue;
+        if (run.repeat > 1) continue;
         for (const auto& [name, s] : run.values) names.insert(name);
         until = std::min(until, run.lastTime());
     }
@@ -575,6 +642,18 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
             f.reason = "listed under [allow] but never reported";
             report.findings.push_back(f);
         }
+    }
+    for (const int rate : config.rates) {
+        if (std::none_of(report.findings.begin(), report.findings.end(), [&](const Finding& f) {
+                return std::find(f.moved.begin(), f.moved.end(), rate) != f.moved.end();
+            }))
+            continue;
+        const auto &there = find(runs, rate, 0)->sceneChanges, &here = find(runs, config.reference, 0)->sceneChanges;
+        for (std::size_t i = 0; i < std::min(here.size(), there.size()); ++i)
+            if (std::abs(there[i] - here[i]) > kSameMoment) {
+                report.sceneChanges.push_back({rate, there[i], here[i]});
+                break;
+            }
     }
     std::set<std::string> changed;
     for (const int rate : config.rates) {

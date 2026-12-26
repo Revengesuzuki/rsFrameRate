@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <regex>
+#include <set>
 #include <string>
 
 #include "runner.h"
@@ -13,10 +15,45 @@ namespace fs = std::filesystem;
 namespace rsfr {
 namespace {
 
+struct Lines {
+    std::vector<std::string> generators, clocks;
+};
+
+// Lines that set the seed of a generator or a noise from the clock, directly or through a
+// variable. seed() is not one of them, because the probe sees what that one does.
+class ClockSeeds {
+public:
+    bool add(const std::string& line) {
+        static const std::regex set(R"(\.(?:seed\s*=(?!=)|set_seed\s*\()(.*))");
+        static const std::regex keep(R"(^(\s*)(var\s+)?(\w+)\s*(?::\s*\w*\s*)?=(?!=))");
+        if (line.starts_with("func ") || line.starts_with("static func ")) locals.clear();
+        const bool clock = line.find("Time.get_") != std::string::npos || line.find("OS.get_ticks") != std::string::npos;
+        std::smatch m;
+        if (line.find("seed") != std::string::npos && std::regex_search(line, m, set)) {
+            if (clock) return true;
+            const std::string value = m[1];
+            return uses(value, locals) || uses(value, members);
+        }
+        if (clock && std::regex_search(line, m, keep))
+            (m[1].length() > 0 && m[2].matched ? locals : members).insert(m[3]);
+        return false;
+    }
+
+private:
+    static bool uses(const std::string& text, const std::set<std::string>& names) {
+        static const std::regex word(R"([A-Za-z_]\w*)");
+        for (std::sregex_iterator it(text.begin(), text.end(), word), end; it != end; ++it)
+            if (names.contains(it->str())) return true;
+        return false;
+    }
+    std::set<std::string> locals, members;
+};
+
 // Places in the project's scripts that make a generator. One in a local or static
-// variable can't be found while the game runs. A file that sets a seed is left out.
-std::vector<std::string> generatorLines(const fs::path& project) {
-    std::vector<std::string> out;
+// variable can't be found while the game runs. A file that sets a seed is left out,
+// unless the seed comes from the clock.
+Lines randomLines(const fs::path& project) {
+    std::vector<fs::path> files;
     std::error_code ignored;
     fs::recursive_directory_iterator it(project, fs::directory_options::skip_permission_denied, ignored), end;
     for (; it != end; it.increment(ignored)) {
@@ -25,23 +62,27 @@ std::vector<std::string> generatorLines(const fs::path& project) {
             it.disable_recursion_pending();
             continue;
         }
-        if (path.extension() != ".gd" || !it->is_regular_file(ignored)) continue;
-        std::vector<int> lines;
+        if (path.extension() == ".gd" && it->is_regular_file(ignored)) files.push_back(path);
+    }
+    std::sort(files.begin(), files.end());
+    Lines out;
+    for (const fs::path& path : files) {
+        const std::string name = "res://" + path.lexically_relative(project).generic_string() + ":";
+        std::vector<std::string> made;
+        ClockSeeds clock;
         bool seeded = false;
         int number = 0;
         std::ifstream in(path, std::ios::binary);
-        for (std::string line; !seeded && std::getline(in, line);) {
-            ++number;
-            line.resize(std::min(line.find('#'), line.size()));
+        for (std::string line; std::getline(in, line);) {
+            const std::string place = name + std::to_string(++number);
+            line.resize(std::min({line.find('#'), line.size(), std::size_t{1000}}));
+            if (clock.add(line)) out.clocks.push_back(place);
             std::erase_if(line, [](char c) { return c == ' ' || c == '\t'; });
-            seeded = line.find(".seed=") != std::string::npos;
-            if (line.find("RandomNumberGenerator.new()") != std::string::npos) lines.push_back(number);
+            seeded = seeded || line.find(".seed=") != std::string::npos;
+            if (line.find("RandomNumberGenerator.new()") != std::string::npos) made.push_back(place);
         }
-        if (seeded) continue;
-        const std::string name = "res://" + path.lexically_relative(project).generic_string();
-        for (const int n : lines) out.push_back(name + ":" + std::to_string(n));
+        if (!seeded) out.generators.insert(out.generators.end(), made.begin(), made.end());
     }
-    std::sort(out.begin(), out.end());
     return out;
 }
 
@@ -50,12 +91,19 @@ std::vector<std::string> generatorLines(const fs::path& project) {
 Report judge(const Config& config, std::vector<Recording>& runs) {
     Report report = compareRuns(config, runs);
     if (config.engine != Config::Godot) return report;
+    if (const auto rates = movedScenes(config, runs); report.count(Finding::Different) > 0 && !rates.empty()) {
+        for (auto& r : runMovedScenes(config, runs, rates)) runs.push_back(std::move(r));
+        report = compareRuns(config, runs);
+    }
     if (report.count(Finding::Different) > 0) {
         for (auto& r : runOtherSeeds(config)) runs.push_back(std::move(r));
         report = compareRuns(config, runs);
     }
-    if (report.runsDisagree() && report.newSeeds.empty())
-        report.generators = generatorLines((config.dir / config.project).lexically_normal());
+    if (report.runsDisagree() && report.newSeeds.empty()) {
+        auto lines = randomLines((config.dir / config.project).lexically_normal());
+        report.generators = std::move(lines.generators);
+        report.clockSeeds = std::move(lines.clocks);
+    }
     return report;
 }
 

@@ -14,16 +14,19 @@ struct Sample {
 };
 using Series = std::vector<Sample>;
 
-constexpr int kOtherSeeds = 2;
+constexpr int kMovedScenes = 2;
+constexpr int kOtherSeeds = 3;
 
 // Everything one run of the game printed.
 struct Recording {
     int rate = 0;
-    int repeat = 0;  // 0 and 1, or from kOtherSeeds on a run with another random seed
+    int repeat = 0;  // 0 and 1, or kMovedScenes, or from kOtherSeeds on a run with another random seed
+    int like = 0;    // for kMovedScenes: the slower rate whose scene changes this run takes over
     std::map<std::string, Series> values;
     Series frames;      // the frame counter, used to prove the rate
     std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
+    std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::string error;  // set when the run can't be used
 
     double lastTime() const { return frames.empty() ? 0 : frames.back().t; }

@@ -106,11 +106,20 @@ std::vector<std::string> seedNote(const Report& r) {
     constexpr std::size_t kMost = 3;
     if (!r.runsDisagree()) return out;
     if (r.newSeeds.empty()) {
-        if (r.generators.empty()) return out;
-        out.push_back("Random numbers may be the reason why two runs disagree. A RandomNumberGenerator");
-        out.push_back("starts from a new seed in every run, unless the game sets one:");
-        for (std::size_t i = 0; i < r.generators.size() && i < kMost; ++i) out.push_back(r.generators[i]);
-        if (r.generators.size() > kMost) out.push_back("and " + std::to_string(r.generators.size() - kMost) + " more");
+        const auto add = [&](const std::vector<std::string>& lines) {
+            for (std::size_t i = 0; i < lines.size() && i < kMost; ++i) out.push_back(lines[i]);
+            if (lines.size() > kMost) out.push_back("and " + std::to_string(lines.size() - kMost) + " more");
+        };
+        if (r.clockSeeds.empty() && r.generators.empty()) return out;
+        out.push_back("Random numbers may be the reason why two runs disagree.");
+        if (!r.clockSeeds.empty()) {
+            out.push_back("The game takes a seed from the clock:");
+            add(r.clockSeeds);
+        }
+        if (!r.generators.empty()) {
+            out.push_back("A RandomNumberGenerator starts from a new seed in every run, unless the game sets one:");
+            add(r.generators);
+        }
         return out;
     }
     out.push_back("Random numbers are the likely reason why two runs disagree:");
@@ -129,10 +138,16 @@ std::string asText(const Report& r) {
         switch (f.verdict) {
             case Finding::Different: addDifferent(out, r, f); break;
             case Finding::NotChecked: out += "NOT CHECKED  " + f.name + ": " + f.reason + "\n"; break;
-            case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + "\n"; break;
+            case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + (f.moved.empty() ? "" : " (scene change moved)") + "\n"; break;
             case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + "\n"; break;
         }
     }
+    for (const auto& s : r.sceneChanges)
+        out += "    At " + std::to_string(s.rate) + " FPS the scene changed at " + word(s.at) + " s, at " +
+               std::to_string(r.reference) + " FPS at " + word(s.reference) + " s.\n";
+    if (!r.sceneChanges.empty())
+        out += "    A new scene waits for the end of a drawn frame. When it comes at the same moment,\n"
+               "    the marked values are the same.\n";
     for (const auto& line : seedNote(r)) out += "    " + line + "\n";
     if (!r.findings.empty()) {
         out += "\n" + std::to_string(r.count(Finding::Different)) + " different, " +
@@ -158,6 +173,12 @@ std::string asJson(const Report& r, const std::string& scenario) {
     out += "],\"newSeeds\":[";
     for (std::size_t i = 0; i < r.newSeeds.size(); ++i)
         out += (i ? "," : "") + jsonString(r.newSeeds[i].empty() ? "global" : r.newSeeds[i]);
+    out += "],\"sceneChanges\":[";
+    for (std::size_t i = 0; i < r.sceneChanges.size(); ++i)
+        out += std::string(i ? "," : "") + "{\"rate\":" + std::to_string(r.sceneChanges[i].rate) + ",\"time\":" +
+               exact(r.sceneChanges[i].at) + ",\"reference\":" + exact(r.sceneChanges[i].reference) + "}";
+    out += "],\"clockSeeds\":[";
+    for (std::size_t i = 0; i < r.clockSeeds.size(); ++i) out += (i ? "," : "") + jsonString(r.clockSeeds[i]);
     out += "],\"generators\":[";
     for (std::size_t i = 0; i < r.generators.size(); ++i) out += (i ? "," : "") + jsonString(r.generators[i]);
     out += "],\"values\":[";
@@ -166,6 +187,11 @@ std::string asJson(const Report& r, const std::string& scenario) {
         out += std::string(i ? "," : "") + "\n{\"name\":" + jsonString(f.name) + ",\"verdict\":\"" +
                verdictName(f.verdict) + "\"";
         if (!f.reason.empty()) out += ",\"reason\":" + jsonString(f.reason);
+        if (!f.moved.empty()) {
+            out += ",\"sceneChangeMoved\":[";
+            for (std::size_t k = 0; k < f.moved.size(); ++k) out += (k ? "," : "") + std::to_string(f.moved[k]);
+            out += "]";
+        }
         if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {
             out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +

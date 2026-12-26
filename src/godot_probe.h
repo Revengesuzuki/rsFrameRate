@@ -44,6 +44,10 @@ class Probe extends Node:
 	var checked := {}
 	var found := {}  # for a scan: the nodes and what to read there
 	var ids := {}  # short names for node path:property
+	var changes := 0  # how often another scene began
+	var shift := 0  # frames that the scenario is ahead of the game, when cfg.scenes moves the changes
+	var written := 0.0
+	var listening := false
 	var arrived := []  # nodes that came into the tree since the last frame
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
@@ -85,9 +89,25 @@ class Probe extends Node:
 
 	# Game time starts here, at the same point of a physics step at every rate.
 	func scene_added(node: Node) -> void:
-		if node == get_tree().current_scene:
+		if node != get_tree().current_scene:
+			return
+		if n == 0:
 			Engine.physics_ticks_per_second = ticks
-			get_tree().node_added.disconnect(scene_added)
+			return
+		# A new scene begins when a drawn frame is over. What counts is the last physics step
+		# before it, because the next one is the first that the scene sees.
+		var steps := float(Engine.physics_ticks_per_second)
+		var at := floorf(float(n) / fps * steps + 1e-4) / steps
+		out.store_line("scene " + JSON.stringify(at + float(shift) / fps, "", false, true))
+		if changes < cfg.scenes.size():
+			shift = roundi((float(cfg.scenes[changes]) - at) * fps)
+			# The hand is where it is at the other rate, and the last move is still on its way.
+			for m in mice:
+				m.done = mouse_part(m, roundi(float(n + shift) / fps * cfg.like), int(cfg.like)) + m.last
+			send_input()
+		changes += 1
+		# What the scene begins with. Only fast rates draw a frame before its first physics step.
+		node.ready.connect(write_line, CONNECT_ONE_SHOT)
 
 	# Godot takes time_scale for delta when the frame begins. No script runs at that
 	# moment: timers change it after the last _process, collisions before the first
@@ -102,11 +122,11 @@ class Probe extends Node:
 		return delta / scales[0]
 
 	func send_input() -> void:
-		while next < cfg.input.size() and n >= roundi(cfg.input[next].t * fps):
+		while next < cfg.input.size() and n + shift >= roundi(cfg.input[next].t * fps):
 			var e = cfg.input[next]
 			next += 1
 			if e.kind == "mouse":
-				mice.append({"start": n, "seconds": e.seconds, "way": Vector2(e.x, e.y), "done": 0.0})
+				mice.append({"start": n + shift, "seconds": e.seconds, "way": Vector2(e.x, e.y), "done": 0.0, "last": 0.0})
 				continue
 			if not InputMap.has_action(e.action):
 				fail("the project has no input action '%s'" % e.action)
@@ -121,23 +141,27 @@ class Probe extends Node:
 			Input.parse_input_event(press)
 		for m in mice:
 			if m.done < 1.0:
-				var part := clampf((mouse_time(n + 1) - float(m.start) / fps) / m.seconds, 0.0, 1.0)
+				var part := mouse_part(m, n + shift + 1, fps)
 				var move := InputEventMouseMotion.new()
 				move.relative = m.way * (part - m.done)
 				move.screen_relative = move.relative
+				m.last = part - m.done
 				m.done = part
 				Input.parse_input_event(move)
+
+	func mouse_part(m: Dictionary, frame: int, rate: int) -> float:
+		return clampf((mouse_time(frame, rate) - float(m.start) / fps) / m.seconds, 0.0, 1.0)
 
 	# Where the mouse is during a frame, as game time. A real hand moves on during
 	# the frame, so the middle is right: of the frame, or of the physics step when
 	# the player moves there. Otherwise each rate would walk a different curve.
-	func mouse_time(frame: int) -> float:
-		var end := float(frame) / fps
+	func mouse_time(frame: int, rate: int) -> float:
+		var end := float(frame) / rate
 		if not physics_moves:
-			return end - 0.5 / fps
+			return end - 0.5 / rate
 		var steps := float(Engine.physics_ticks_per_second)
 		var last := floorf(end * steps + 1e-4)
-		var before := floorf((end - 1.0 / fps) * steps + 1e-4)
+		var before := floorf((end - 1.0 / rate) * steps + 1e-4)
 		if last > before:
 			end = (last + before + 1.0) / 2.0 / steps
 		return end - 0.5 / steps
@@ -200,7 +224,8 @@ class Probe extends Node:
 			found[node.get_instance_id()] = [node, values]
 
 	func sample_all() -> String:
-		if n == 1:
+		if not listening:
+			listening = true
 			arrived = get_tree().root.find_children("*", "", true, false)
 			get_tree().node_added.connect(func(node: Node): arrived.append(node))
 		for node in arrived:
@@ -264,6 +289,13 @@ class Probe extends Node:
 			line += text
 		return line
 
+	func write_line() -> void:
+		var line := sample()
+		var now := t + float(shift) / fps
+		if is_processing() and now >= written:
+			out.store_line("rsfr t=%s frame=%d%s" % [JSON.stringify(now, "", false, true), n + shift, line])
+			written = now
+
 	func _process(delta: float) -> void:
 		if not started:  # the count begins with the scene
 			var scene := get_tree().current_scene
@@ -281,11 +313,10 @@ class Probe extends Node:
 		n += 1
 		t += unscaled(delta)
 		scales = [Engine.time_scale]
-		var line := sample()
+		write_line()
 		if not is_processing():
 			return
-		out.store_line("rsfr t=%s frame=%d%s" % [JSON.stringify(t, "", false, true), n, line])
-		if n >= roundi(cfg.seconds * fps):
+		if n + shift >= roundi(cfg.seconds * fps):
 			for w in cfg.watch:
 				if not checked.has(w.name):
 					fail("%s: no node at '%s'" % [w.name, w.path])
