@@ -52,6 +52,7 @@ class Probe extends Node:
 	var placed := 1.0  # the one that is set, see place_scale
 	var listening := false
 	var arrived := []  # nodes that came into the tree since the last frame
+	var steps := 0  # physics steps since the scene began
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
 	func _ready() -> void:
@@ -88,6 +89,12 @@ class Probe extends Node:
 		get_tree().node_added.connect(scene_added)
 		get_tree().physics_frame.connect(frame_began)
 		get_tree().process_frame.connect(frame_began)
+		if cfg.deal > 0:
+			get_tree().physics_frame.connect(func(): steps += 1; deal("step", steps))
+			# A timer that begins in a frame counts that one too, so it ends less than a frame before
+			# its time. That is mostly in the same frame of the slowest rate.
+			get_tree().process_frame.connect(func(): deal("frame", floori(float(n + 1) / fps * cfg.slowest + 1e-4)))
+			process_physics_priority = 0x7fffffff
 		# Last in every frame, so it sees what the game left behind.
 		process_priority = 0x7fffffff
 		process_mode = Node.PROCESS_MODE_ALWAYS
@@ -114,6 +121,17 @@ class Probe extends Node:
 		# What the scene begins with. Only fast rates draw a frame before its first physics step.
 		node.ready.connect(write_line, CONNECT_ONE_SHOT)
 
+	# With cfg.deal every part of a frame begins with random numbers of its own, so that the
+	# ones that were drawn before it don't matter.
+	func deal(part: String, number: int) -> void:
+		if cfg.deal > 0:
+			# Seeds that are close to each other give similar first numbers.
+			seed(hash([int(cfg.deal), part, number]) * 0x9E3779B97F4A7C1)
+
+	# The collisions of the next step come before its signal, and they may draw numbers too.
+	func _physics_process(_delta: float) -> void:
+		deal("hits", steps)
+
 	# The end of the last physics step in the first `frames` frames.
 	func step_time(frames: int) -> float:
 		var steps := float(Engine.physics_ticks_per_second)
@@ -123,6 +141,7 @@ class Probe extends Node:
 	# begins, so a change always waits until here. With cfg.scales it comes at the physics
 	# step where it came at the other rate, and not when the game asks for it.
 	func place_scale() -> void:
+		deal("hits", steps)
 		if not is_processing():
 			return
 		var at := step_time(n + shift)
@@ -289,6 +308,7 @@ class Probe extends Node:
 			var number := same.randi()
 			if before == last[0] and number == last[1]:
 				last = []
+				out.store_line("drawn %d" % i)
 				break
 			before = number
 		out.store_line("seed \t%s" % str(last))
@@ -353,7 +373,8 @@ class Probe extends Node:
 			for w in cfg.watch:
 				if not checked.has(w.name):
 					out.store_line("missing " + w.name)
-			write_seeds()
+			if cfg.deal == 0:
+				write_seeds()
 			out.store_line("done")
 			out.close()
 			get_tree().quit(0)

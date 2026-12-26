@@ -24,16 +24,20 @@ struct TimeScale {
 
 constexpr int kMovedChanges = 2;
 constexpr int kOtherSeeds = 3;
+constexpr int kDealt = 100;
 
 // Everything one run of the game printed.
 struct Recording {
     int rate = 0;
-    int repeat = 0;  // 0 and 1, or kMovedChanges, or from kOtherSeeds on a run with another random seed
+    // 0 and 1, or kMovedChanges, or from kOtherSeeds on a run with another random seed, or from
+    // kDealt on one in which every step has random numbers of its own, the same at every rate
+    int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
     Series frames;      // the frame counter, used to prove the rate
     std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
+    long long drawn = -1;  // how many global random numbers were used, if that is known
     std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::vector<TimeScale> timeScales;  // what the game asked for
     std::set<std::string> missing;  // watched nodes that never came

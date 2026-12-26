@@ -95,7 +95,7 @@ void runCommand(const Config& c, Recording& run) {
 }
 
 long long seedOf(const Config& c, const Recording& run) {
-    return c.seed + (run.repeat < kOtherSeeds ? 0 : 1 + run.repeat - kOtherSeeds);
+    return c.seed + (run.repeat < kOtherSeeds || run.repeat >= kDealt ? 0 : 1 + run.repeat - kOtherSeeds);
 }
 
 std::string probeSettings(const Config& c, const Recording& run) {
@@ -106,7 +106,8 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"scales\":[";
     for (std::size_t i = 0; i < run.timeScales.size(); ++i)
         s += std::string(i ? "," : "") + "[" + exact(run.timeScales[i].at) + "," + exact(run.timeScales[i].scale) + "]";
-    s += "],\"like\":" + std::to_string(run.like) + ",\"watch\":[";
+    s += "],\"deal\":" + std::to_string(std::max(0, run.repeat - kDealt + 1)) +
+         ",\"slowest\":" + std::to_string(c.rates.front()) + ",\"like\":" + std::to_string(run.like) + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
              ",\"path\":" + jsonString(c.watch[i].second) + "}";
@@ -175,6 +176,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             auto number = [&](std::size_t i) { return i < words.size() ? toNumber(words[i]).value_or(0) : 0; };
             run.timeScales.push_back({number(1), number(2), number(3)});
         }
+        else if (line.starts_with("drawn ")) run.drawn = static_cast<long long>(toNumber(line.substr(6)).value_or(-1));
         else if (line.starts_with("seed ")) {
             const auto tab = line.find('\t');
             run.seeds[line.substr(5, tab - 5)] = line.substr(tab + 1);
@@ -279,6 +281,13 @@ std::vector<Recording> runMovedChanges(const Config& config, const std::vector<R
 std::vector<Recording> runOtherSeeds(const Config& config) {
     std::vector<Recording> runs;
     for (int k = 0; k < 3; ++k) runs.push_back(planned(config.reference, kOtherSeeds + k));
+    play(config, runs);
+    return runs;
+}
+
+std::vector<Recording> runDealt(const Config& config, int deal) {
+    std::vector<Recording> runs;
+    for (const int rate : config.rates) runs.push_back(planned(rate, kDealt + deal));
     play(config, runs);
     return runs;
 }

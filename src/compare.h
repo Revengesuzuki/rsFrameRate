@@ -47,6 +47,8 @@ struct Finding {
     std::string reason;  // for NotChecked
     bool runsDisagree = false;  // two runs at one rate, that is
     std::vector<int> moved;  // for Same: rates that only agree when the scene or the time scale changes at the same moment
+    bool random = false;  // for NotChecked: another seed explains the difference
+    bool dealt = false;   // for Same: only when every step has the same random numbers at every rate
     double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
     // For Different: the earliest departure over all rates.
@@ -89,6 +91,7 @@ struct Report {
     std::vector<Finding> findings;
     std::vector<MovedChange> sceneChanges;  // the first one at each rate, if a finding depends on it
     std::vector<MovedChange> timeScales;    // the same for Engine.time_scale
+    std::vector<long long> drawn;  // random numbers used at each rate, if it is more at higher ones and that matters
     std::optional<ClockedScale> clockedScale;  // only when two runs disagree
     std::vector<std::string> newSeeds;  // random generators with another seed in every run, "" is the global one
     std::vector<std::string> clockSeeds;  // without such a proof, lines of the project that take a seed from the clock

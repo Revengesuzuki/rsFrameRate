@@ -472,7 +472,7 @@ bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<
     for (std::size_t i = 0; i < byRate.size(); ++i)
         rates = std::max(rates, farthest(byRate[i], config.rates[i], ref, config.reference, allow));
     for (const Recording& r : runs) {
-        if (r.repeat < kOtherSeeds || !r.error.empty()) continue;
+        if (r.repeat < kOtherSeeds || r.repeat >= kDealt || !r.error.empty()) continue;
         const auto it = r.values.find(f.name);
         if (it == r.values.end()) continue;
         const Series s = allow.period > 0 ? unwrap(it->second, allow.period) : it->second;
@@ -482,6 +482,33 @@ bool explainedBySeeds(const Finding& f, const Config& config, const std::vector<
     }
     const double slack = allow.frames / std::min(f.rate, config.reference);
     return first <= f.at.t + slack && seeds >= rates / 2;
+}
+
+// Another rate only changed the order of the random numbers when nothing is left of the
+// difference as soon as every step has the same ones at every rate. A chance that is taken in
+// every drawn frame stays different. The value has to move, or it proves nothing.
+bool explainedByOrder(const std::string& name, const Config& config, const std::vector<Recording>& runs, double until) {
+    const Allowance& allow = config.allowanceFor(name);
+    int deals = 0;
+    for (; find(runs, config.reference, kDealt + deals); ++deals) {
+        std::vector<Series> series;
+        for (const int rate : config.rates) {
+            const Recording* run = find(runs, rate, kDealt + deals);
+            if (!run || !run->error.empty() || !run->values.contains(name)) return false;
+            Series s = run->values.at(name);
+            while (!s.empty() && s.back().t > until + kSameMoment) s.pop_back();
+            if (s.empty()) return false;
+            series.push_back(allow.period > 0 ? unwrap(std::move(s), allow.period) : std::move(s));
+        }
+        const Recording& reference = *find(runs, config.reference, kDealt + deals);
+        const auto ref = static_cast<std::size_t>(std::find(config.rates.begin(), config.rates.end(), config.reference) - config.rates.begin());
+        if (spanOf(series[ref]).size() == 0) return false;
+        for (std::size_t i = 0; i < series.size(); ++i)
+            if (i != ref && firstDeparture(series[i], config.rates[i], series[ref], config.reference, allow,
+                                           magnitudeOf(name, reference), reference.timeScales))
+                return false;
+    }
+    return deals > 0;
 }
 
 // The scene changes that two runs have in common, one by one.
@@ -670,9 +697,18 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         return f;
     }
     f.moved.clear();
+    if (explainedByOrder(name, config, runs, until)) {
+        Finding same;
+        same.name = name;
+        same.verdict = Finding::Same;
+        same.random = same.dealt = true;
+        same.lastSeen = f.lastSeen;
+        return same;
+    }
     if (explainedBySeeds(f, config, runs, series[0], series[0][ref], magnitude)) {
         Finding unknown;
         unknown.name = name;
+        unknown.random = true;
         unknown.reason = "it depends on random numbers; another seed changes it as much as another frame rate";
         return unknown;
     }
@@ -851,6 +887,13 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     for (const int rate : config.rates)
         if (!report.clockedScale && report.runsDisagree())
             report.clockedScale = clockedScale(*find(runs, rate, 0), *find(runs, rate, 1));
+    // More random numbers at a higher rate: some are drawn in every drawn frame.
+    if (std::any_of(report.findings.begin(), report.findings.end(), [](const Finding& f) { return f.random; })) {
+        for (const int rate : config.rates) report.drawn.push_back(find(runs, rate, 0)->drawn);
+        const auto& d = report.drawn;
+        const bool more = std::is_sorted(d.begin(), d.end()) && d.front() >= 0 && 2 * d.back() >= 3 * d.front() + 8;
+        if (!more) report.drawn.clear();
+    }
     if (names.empty()) report.problems.push_back("the game reported no values");
 
     std::stable_sort(report.findings.begin(), report.findings.end(),

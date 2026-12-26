@@ -111,6 +111,7 @@ std::vector<int> ratesOf(const std::vector<int>& rates, const std::vector<MovedC
 
 std::string movedNote(const Report& r, const Finding& f) {
     const bool scene = !ratesOf(f.moved, r.sceneChanges).empty(), scale = !ratesOf(f.moved, r.timeScales).empty();
+    if (f.dealt) return " (random numbers dealt again)";
     if (scene && scale) return " (scene and time scale changes moved)";
     return scene ? " (scene change moved)" : scale ? " (time scale change moved)" : "";
 }
@@ -201,6 +202,15 @@ std::string asText(const Report& r) {
     if (!r.timeScales.empty())
         out += "    Godot takes Engine.time_scale when a drawn frame begins. When it changes at the same\n"
                "    moment, the marked values are the same.\n";
+    if (std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.dealt; }))
+        out += "    Another rate only changes which random numbers a marked value gets. When every step\n"
+               "    has the same ones at every rate, the marked values are the same.\n";
+    if (!r.drawn.empty())
+        out += "    The game took " + std::to_string(r.drawn.front()) + " global random numbers at " + std::to_string(r.rates.front()) +
+               " FPS and " + std::to_string(r.drawn.back()) + " at " + std::to_string(r.rates.back()) +
+               " FPS.\n    So some are drawn in every drawn frame, for example for a camera shake, and that shifts\n"
+               "    the ones that come after them. With a RandomNumberGenerator of its own that part\n"
+               "    leaves the others alone.\n";
     for (const auto& line : disagreementNote(r)) out += "    " + line + "\n";
     if (!r.findings.empty()) {
         out += "\n" + std::to_string(r.count(Finding::Different)) + " different, " +
@@ -227,7 +237,11 @@ std::string asJson(const Report& r, const std::string& scenario) {
     for (std::size_t i = 0; i < r.newSeeds.size(); ++i)
         out += (i ? "," : "") + jsonString(r.newSeeds[i].empty() ? "global" : r.newSeeds[i]);
     out += "],\"sceneChanges\":" + changeList(r.sceneChanges) + ",\"timeScaleChanges\":" + changeList(r.timeScales) +
-           ",\"clockedScale\":" +
+           ",\"drawnNumbers\":[" + [&] {
+               std::string s;
+               for (const long long n : r.drawn) s += (s.empty() ? "" : ",") + std::to_string(n);
+               return s;
+           }() + "],\"clockedScale\":" +
            (r.clockedScale ? "{\"rate\":" + std::to_string(r.clockedScale->rate) + ",\"began\":" + exact(r.clockedScale->began) +
                                  ",\"ended\":[" + exact(r.clockedScale->ended[0]) + "," + exact(r.clockedScale->ended[1]) + "]}"
                            : "null") +
@@ -245,6 +259,7 @@ std::string asJson(const Report& r, const std::string& scenario) {
             out += ",\"sceneChangeMoved\":" + rateList(rates);
         if (const auto rates = ratesOf(f.moved, r.timeScales); !rates.empty())
             out += ",\"timeScaleMoved\":" + rateList(rates);
+        if (f.random) out += std::string(",\"randomNumbers\":") + (f.dealt ? "\"dealt again\"" : "\"seed\"");
         if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {
             out += ",\"time\":" + exact(f.at.t) + ",\"rate\":" + std::to_string(f.rate) +

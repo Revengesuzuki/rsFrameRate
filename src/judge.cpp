@@ -98,6 +98,17 @@ Report judge(const Config& config, std::vector<Recording>& runs) {
     if (report.count(Finding::Different) > 0) {
         for (auto& r : runOtherSeeds(config)) runs.push_back(std::move(r));
         report = compareRuns(config, runs);
+        // Two deals, because one may just miss what the rate changes. The second one only
+        // when the first one explains something.
+        const auto any = [&](bool Finding::*what) {
+            return std::any_of(report.findings.begin(), report.findings.end(), [&](const Finding& f) { return f.*what; });
+        };
+        const bool draws = std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat < 2 && r.drawn > 0; });
+        if (draws || any(&Finding::random))
+            for (int deal = 0; deal < 2 && (deal == 0 || any(&Finding::dealt)); ++deal) {
+                for (auto& r : runDealt(config, deal)) runs.push_back(std::move(r));
+                report = compareRuns(config, runs);
+            }
     }
     if (report.runsDisagree() && report.newSeeds.empty() && !report.clockedScale) {
         auto lines = randomLines((config.dir / config.project).lexically_normal());
