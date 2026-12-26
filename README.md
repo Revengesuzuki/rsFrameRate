@@ -96,7 +96,7 @@ bools and 2D or 3D vectors work. Actions are the ones from your input map.
 Input times must fall on a frame at every rate. With the default rates that means
 multiples of 1/6 second, and the tool tells you the nearest one if you miss.
 
-Nothing is added to the project. Two small scripts go to a temporary folder and are
+Nothing is added to the project. A few small scripts go to a temporary folder and are
 passed to Godot with `--script`. Each run gets its own empty `user://`, so your
 save games stay out of it. The project has to be imported once
 (`godot --headless --import`).
@@ -311,11 +311,12 @@ Known limits:
   the game is slow, a difference that disappears again right after it is easy to miss.
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
-- A game that calls `randomize()` gets other numbers in every run, and what depends on
-  them is `NOT CHECKED`. So does every `RandomNumberGenerator` without a seed of its
-  own. The report says when one of them is the likely reason, and names the generator if
-  a script variable of a node holds it. Otherwise it lists lines of the source that make
-  one or take a seed from the clock.
+- A game that calls `randomize()` gets other numbers in every run, and so does every
+  `RandomNumberGenerator` without a seed of its own. When two runs of a Godot game disagree because of
+  that, the tool plays again with the same seeds in every run, and marks what comes out with
+  `(seeds fixed)`. For that it changes `.gd` files in memory, never on the disk. Scripts inside a scene
+  file, compiled ones and seeds from the clock stay as they are, and the value is `NOT CHECKED`. The
+  report then says what the likely reason is.
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. A camera shake that draws some in every drawn frame is
   enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays

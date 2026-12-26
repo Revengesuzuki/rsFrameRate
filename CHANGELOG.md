@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- A Godot game that picks a new seed in every run can be compared now, with `randomize()` or with a
+  `RandomNumberGenerator`. When two runs disagree because of that, the tool plays again and gives them
+  the same seeds in every run. The answers from there have the note `(seeds fixed)`. The scripts are only
+  changed in memory. The JSON report has `seedsFixed`.
+
 ## 0.2.9 - 26 December 2026
 
 - A value that only gets other random numbers at another rate can be `SAME` now. It was
