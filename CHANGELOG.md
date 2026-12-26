@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.2.4 - 26 December 2026
+
+- When two runs of a Godot scenario disagree, the report says if random numbers are the
+  likely reason: the game calls `randomize()`, or a `RandomNumberGenerator` has no seed.
+- A physics rate that an autoload sets in `_ready` is kept. Before, the game ran with the
+  one from the project settings, and that could look like a frame rate bug.
+- Random numbers that an autoload draws before the scene loads are the same in every run.
+- `scan` leaves out values that only depend on random numbers. It listed them as values
+  that the frame rate changes.
+- An input event at or after the end of the scenario is an error. It never happened, and
+  nothing said so.
+- `seconds`, `scene`, `seed`, `project` and `godot` without `engine = godot` are an error
+  instead of being ignored. So is `command` with it.
+- An allowance for `player` also counts for `player.position.x`. It was accepted before
+  but had no effect.
+- `--json` writes valid JSON when a game prints bytes that are not UTF-8. It also has the
+  value, the closest reference value and the delay that the text report shows.
+- A value that has another constant at every rate no longer gets the reason that it changes
+  in the first two frames.
+- A scene that puts another one in its place by hand before the first frame is reported at
+  once. The runs used to wait for the timeout.
+- Scenario files that start with a byte order mark work. On Windows, so do folders with
+  letters that the system's code page doesn't have.
+- The command to import a project can be copied when its folder has spaces.
+
 ## 0.2.3 - 26 December 2026
 
 - Godot projects that turn GDScript warnings into errors can be checked. Before, the

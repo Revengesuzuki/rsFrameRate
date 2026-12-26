@@ -96,7 +96,7 @@ bools and 2D or 3D vectors work. Actions are the ones from your input map.
 Input times must fall on a frame at every rate. With the default rates that means
 multiples of 1/6 second, and the tool tells you the nearest one if you miss.
 
-Nothing is added to the project. A small script goes to a temporary folder and is
+Nothing is added to the project. Two small scripts go to a temporary folder and are
 passed to Godot with `--script`. Each run gets its own empty `user://`, so your
 save games stay out of it. The project has to be imported once
 (`godot --headless --import`).
@@ -123,7 +123,8 @@ player = Player:position
 ```
 
 Take the lines that matter to a player and leave out the rest. A scan never fails
-because of what it finds, since many of those differences are harmless.
+because of what it finds, since many of those differences are harmless. It only lists
+nodes that are there in the first frame. An enemy that appears later is missing.
 
 ## An Unreal game
 
@@ -146,11 +147,33 @@ Blueprint, has not been tried**, because that needs a machine with the engine. N
 have the editor, Shipping builds and Windows. There is no `[watch]`, `[input]` or `scan`
 for Unreal.
 
+## Settings
+
+All of these go under `[run]`, and all but the first have a default.
+
+| | |
+|---|---|
+| `command` | The game and its options. Quotes group words. |
+| `rates = 30 60 144 240` | The frame rates to play at, two or more. |
+| `reference = 60` | The one the others are compared with. Without 60 in `rates` it is the lowest. |
+| `timeout = 120` | Seconds of real time until a run is stopped. |
+| `jobs = 1` | Runs at the same time. |
+
+With `engine = godot` there is no `command`, and `seconds` has no default:
+
+| | |
+|---|---|
+| `seconds` | Length of the scenario in game time. |
+| `scene` | The project's main scene, unless you name another one. |
+| `project = .` | The folder with `project.godot`. |
+| `godot = godot` | The program, looked up in the `PATH`. |
+| `seed = 1` | For the game's random numbers. |
+
 ## On GitHub Actions
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.3
+- uses: Revengesuzuki/rsFrameRate@v0.2.4
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -176,7 +199,8 @@ health = 2% 1 frame
 * = 3%
 ```
 
-A plain number is in the value's own unit. `radians` and `degrees` are for angles
+`player` also covers `player.x` and `player.y`. A plain number is in the value's own
+unit. `radians` and `degrees` are for angles
 that jump from one end to the other. Moving under gravity in a variable step gives
 slightly different jumps at each rate; whether 3% is fine is your call. When the
 difference shrinks with the length of a frame, which is typical for that case, the
@@ -203,7 +227,7 @@ look the same.
 | `DIFFERENT` | The value left the allowed range, in both runs at that rate. |
 | `SAME` | It moved, and stayed inside. |
 | `NEVER MOVED` | It kept one value all the time, so it proves nothing. |
-| `NOT CHECKED` | Two runs at the same rate already disagree, the value depends on random numbers or only changes in the first two frames, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
+| `NOT CHECKED` | Two runs at the same rate already disagree, the value depends on random numbers or stands still after the first two frames, the game crashed, or it did not run at the rate it was asked for. The reason is printed. |
 
 `(last seen at 0.5 s)` behind a name means that the value was gone after that at every
 rate, for example because the node was freed. The rest of the run says nothing about it.
@@ -247,9 +271,10 @@ Known limits:
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
 - A game that calls `randomize()` gets other numbers in every run, and what depends on
-  them is `NOT CHECKED`.
-- The random seed is set before the scene loads. Autoloads that draw random
-  numbers earlier are not covered.
+  them is `NOT CHECKED`. So does every `RandomNumberGenerator` without a seed of its
+  own. The report says when one of them is the likely reason, and names the generator if
+  a script variable of a node holds it. Otherwise it lists lines of the source that make
+  one. It can't see a seed that the game takes from the clock itself.
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. When a Godot value differs, the tool therefore plays
   the scenario with three other seeds. If they change the value about as much, it is

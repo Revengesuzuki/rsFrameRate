@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsframerate VERSION 0.2.3 LANGUAGES CXX)
+project(rsframerate VERSION 0.2.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,13 +23,16 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(rsfr STATIC
-  src/child_process.cpp src/compare.cpp src/config.cpp
+  src/child_process.cpp src/compare.cpp src/config.cpp src/judge.cpp
   src/recording.cpp src/report.cpp src/runner.cpp src/scan.cpp)
 target_include_directories(rsfr PUBLIC src)
 target_compile_definitions(rsfr PUBLIC RSFR_VERSION="${PROJECT_VERSION}")
 target_link_libraries(rsfr PUBLIC Threads::Threads)
 
-add_executable(rsframerate src/main.cpp)
+if(MSVC)
+  set(manifest src/windows.manifest)
+endif()
+add_executable(rsframerate src/main.cpp ${manifest})
 target_link_libraries(rsframerate PRIVATE rsfr)
 if(RSFR_STATIC AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_options(rsframerate PRIVATE -static)
@@ -46,19 +49,19 @@ if(BUILD_TESTING)
   target_link_libraries(unit_tests PRIVATE rsfr)
   add_test(NAME unit COMMAND unit_tests)
 
-  add_executable(end_to_end tests/end_to_end.cpp)
+  add_executable(end_to_end tests/end_to_end.cpp ${manifest})
   target_link_libraries(end_to_end PRIVATE rsfr)
   add_test(NAME end_to_end
     COMMAND end_to_end $<TARGET_FILE:rsframerate> $<TARGET_FILE:turret>)
 
   # Needs a Godot 4 binary: GODOT=/path/to/godot ctest
-  add_executable(godot_test tests/godot_test.cpp)
+  add_executable(godot_test tests/godot_test.cpp ${manifest})
   target_link_libraries(godot_test PRIVATE rsfr)
   add_test(NAME godot COMMAND godot_test $<TARGET_FILE:rsframerate>)
-  set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+  set_tests_properties(godot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endif()
 
-# cpack in the build folder writes rsframerate-0.2.3-linux-x64.zip and the like.
+# cpack in the build folder writes rsframerate-0.2.4-linux-x64.zip and the like.
 string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" platform)
 string(REPLACE darwin macos platform "${platform}")
 string(REGEX REPLACE "amd64|x86_64" x64 platform "${platform}")
