@@ -99,6 +99,32 @@ exceptions. The delay in the JSON report got its test afterwards. The folder nam
 Windows are in the end-to-end test, which passes there, but the failure before was only
 read from the code.
 
+### Sixth group
+
+The plan was written on 26 December 2026, before the first run. The tool is the one from
+this commit, which also moves changes of `Engine.time_scale` (see "Next" 2 in 0.2.6).
+
+- **Projects:** Godot 4 games with a license whose last change was between December 2022 and
+  May 2023, from 24 searches on GitHub. The searches for all groups since the third asked for
+  changes after May 2023, so nothing from there can come up again, and the names in the first
+  two groups are taken out by hand. The rest goes as in the fifth group: order of the SHA-256
+  of the names, no scenes that Godot itself can't load, no games in which nothing moves with
+  the keys, the first 45 that are left.
+- **Scenarios, values, false alarms, hints and misses:** as in the fifth group, with the same
+  keys. The mistakes on purpose are half a fixed step per drawn frame and half the delta time
+  of a drawn frame in a physics step.
+- **Slow motion:** in copies of the projects without a finding, a script sets
+  `Engine.time_scale` to 0.1 in physics step 71 and a timer sets it back after 0.3 s. In a
+  second scenario it does so again in step 129, with 0. All values that `scan` calls the same
+  without it are watched, with 0.2.6 and with the change. What is `DIFFERENT` is a false
+  alarm, unless the code depends on the frame rate after the slow motion.
+- **Mistakes in slow motion:** in at least 20 of these copies, a slow motion that lasts for
+  six drawn frames, and one next to which a value gets a fixed step per drawn frame.
+- **Good enough:** in the group at most 2 false alarms, at most 1 miss, and at least 8 of 10
+  hints right. With slow motion at least 9 of 10 scenarios with a false alarm in 0.2.6 have
+  none any more, no new one, and every mistake found that moves a value by more than the
+  allowance.
+
 ### Restarts
 
 The plan was written on 26 December 2026, before the first run (commit 29c90d8). The idea: the probe writes down
