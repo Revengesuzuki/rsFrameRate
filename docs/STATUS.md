@@ -101,6 +101,37 @@ exceptions. The delay in the JSON report got its test afterwards. The folder nam
 Windows are in the end-to-end test, which passes there, but the failure before was only
 read from the code.
 
+### Games with slow motion of their own
+
+The plan was written on 26 December 2026, before the first run. The tool is 0.2.7.
+
+- **Projects:** Godot 4 games with a license that set `Engine.time_scale` in a script, from
+  searches on GitHub, in the order of the SHA-256 of their names. They may have been used in
+  an earlier group. Left out: games in which only a pause menu, a setting or a cheat changes
+  it, and games in which nobody gets there with up to 10 seconds of keys from the start of a
+  scene. The first 12 that are left are used, or all of them if there are fewer.
+- **Scenarios:** one for each project, with keys that lead to the slow motion at 60 FPS and at
+  least one second after it began. Up to four values: the player, what was hit, a number that
+  the player sees, and one more thing that moves.
+- **False alarms and hints:** as in the fifth group.
+- **Good enough:** the slow motion happens in all scenarios, and at most one has a false alarm.
+
+### Games made for the hints
+
+The plan was written on 26 December 2026, before the first run. Until then the games were
+only loaded once, to see that Godot can read them.
+
+- **Games:** `tests/hint_games.cpp` writes eight small games and puts 53 known mistakes into
+  them, one at a time. The SHA-256 of that file was
+  `8cc0b25684e8a49ae1a45c8327df3bdaaa77898da1af518d9256426e70e851fe`. Every mistake has a
+  list of the hints that describe it. For some of them no hint is fine too, because the report
+  has no sentence for that kind.
+- **Two halves:** the first four games may lead to changes in the tool. The last four are
+  played only once after that. What comes out there is the result that counts. Mistakes in the
+  games themselves can be corrected, and each correction is written down.
+- **Good enough,** in the last four games: at least 9 of 10 hints are right, at least 8 of 10
+  mistakes of a kind that has a hint get one, and nothing is found in the games without a mistake.
+
 ### Sixth group
 
 The plan was written on 26 December 2026, before the first run. The tool is the one from
