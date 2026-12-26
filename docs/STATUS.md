@@ -1,6 +1,6 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.9 is released, in the private repository.
+Last updated 27 December 2026. Version 0.2.10 is released, in the private repository.
 
 ## Done
 
@@ -17,7 +17,7 @@ Last updated 26 December 2026. Version 0.2.9 is released, in the private reposit
 - Unit tests, end-to-end tests, and a Godot test that builds its own small project.
   The Godot test is skipped unless `GODOT` points to a Godot binary.
 - CI on Linux for every push. With `all_systems`, started by hand, it also runs on
-  Windows and macOS and includes Godot and the action.
+  Windows and macOS and includes Godot and the action. `only` limits that to one system.
 
 - An `rsfr` line is found behind a log prefix, so packaged Unreal games work through
   `command`.
@@ -26,14 +26,15 @@ Last updated 26 December 2026. Version 0.2.9 is released, in the private reposit
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.9.
+  that was repeated for 0.2.10.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.9: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. That was CI run 44 on commit 899dc7d. Run 43 stopped on macOS
-  because the Godot test took longer than its 10 minutes. It had needed almost as long in run 42. Now it
-  plays two runs at a time and takes 7.5 minutes there.
-- The published 0.2.9 files have the SHA-256 of the ones from CI run 44, where each was unpacked
-  and played the C++ example once. `release.yml` was not started for 0.2.8 and 0.2.9, to save macOS
+  0.2.10: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program. Linux and macOS did that in CI run 45 on commit 34c93b7. On Windows that commit
+  does not compile, because MSVC takes no more than 16380 bytes in one string. The probe is in two pieces since then, and
+  Windows passed in CI run 46 on commit af0297c. The text of the probe is the same, and two Linux builds, one of each commit's sources, are
+  the same byte by byte.
+- The published 0.2.10 files have the SHA-256 of the ones from these two runs, where each was unpacked
+  and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
@@ -273,6 +274,26 @@ seed in every run to say how good the runs with fixed seeds are. Compared are ag
   fixed seeds in the files. A `DIFFERENT` is right when the rates differ with fixed numbers too, or the code explains it.
 - **Good enough:** no wrong `SAME`, at least 9 of 10 values that are `DIFFERENT` right, and at least half of the values on which two runs
   of 0.2.9 disagree get one of the two answers.
+
+What came out:
+
+- 24 of the 278 projects count. In 109 no script asks for a new seed, in 134 nothing differs between two runs or no scene can be
+  played, in 8 the reason is something else, and 3 can't be imported or don't run. The SHA-256 of the 24 scenarios in a row is
+  `759aa1751a178fda3604f07e77d3d4eda8de11c7e80f2e734d420c65abd89631`.
+
+| Values on which two runs of 0.2.9 disagree | 41 |
+|---|---|
+| `SAME` now | 22 |
+| `NEVER MOVED` now | 2 |
+| `NOT CHECKED`, another seed changes it or another part of its position as much | 3 |
+| `NOT CHECKED`, two runs still disagree | 14 |
+
+- **Both goals that can be judged were reached.** 21 of the 22 are right. The last one can't be judged, because its game runs in
+  circles with fixed numbers. It is `SAME` with four other seeds of the scenario too. For one more value the
+  copy had to be mended by hand first.
+- **No value became `DIFFERENT`,** so nothing can be said about those. The test project has one.
+- **The 14** are not about seeds alone: 13 of them also disagree in the copy with fixed seeds in the files. Seven have a name that
+  says that they hold the real clock. The others were not followed up.
 
 ### Games made for the hints
 
@@ -820,6 +841,8 @@ time in physics code, and a fixed step in every frame.
   multiple of 1/6 second.
 - The Godot probe spends one frame with a shorter physics step before it loads the
   scene. Without it, rounding moves physics ticks to the next frame at 144 FPS only.
+- A string in the source holds no more than 16380 bytes, because MSVC takes no longer ones. Two next to each other count
+  as two.
 - No source file may be called `process.h`. It hides the Windows header of that name
   and breaks `<thread>`.
 
@@ -832,7 +855,9 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. The games with new seeds, see above.
+2. Games in which a value is `DIFFERENT` with fixed seeds. None of the 24 has one.
+3. Numbers that a game with bots draws in drawn frames, when a decision falls there. They get no answer
+   from either way to deal.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
