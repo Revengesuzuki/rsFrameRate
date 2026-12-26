@@ -174,7 +174,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.8
+- uses: Revengesuzuki/rsFrameRate@v0.2.9
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -319,8 +319,12 @@ Known limits:
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. A camera shake that draws some in every drawn frame is
   enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays
-  the scenario with three other seeds. If they change the value about as much, it is
-  `NOT CHECKED`.
+  the scenario with three other seeds, and twice at every rate with random numbers of its own for
+  each step, the same ones at every rate. If nothing is left of the difference in the second case,
+  the value is `SAME (random numbers dealt again)`. If the seeds change it about as much, it is
+  `NOT CHECKED`. Timers that end in another step get other numbers even then, and generators that the
+  game makes itself are not dealt again. A chance that is taken in every drawn frame and never
+  comes in those runs would be missed.
 
 ## License
 

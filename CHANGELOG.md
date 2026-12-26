@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.9 - 26 December 2026
+
+- A value that only gets other random numbers at another rate can be `SAME` now. It was
+  `NOT CHECKED`, or even `DIFFERENT`. When the game uses the global ones, the tool plays again with random
+  numbers of its own for each step, the same ones at every rate. If nothing is left of the difference
+  in two such deals, the value is `SAME` with a note.
+- The report says when a Godot game takes more global random numbers at a higher rate, for example
+  because a camera shake draws some in every drawn frame. It also says when reading a watched value
+  draws them.
+- New hint for something that does the same at every rate when it is counted in drawn frames, such as
+  a lift that is soon at the top or smoothing by a fixed factor.
+- When less than one frame is allowed and the value goes further than the allowance in that time, the
+  report says so. A later event behind that still gets its hint.
+- The JSON report has `drawnNumbers`, `readsRandomNumbers`, `randomNumbers`, `eventRate` and the
+  growth `within a frame`.
+
 ## 0.2.8 - 26 December 2026
 
 - New hint for a counter that goes up in equal steps, such as shots or coins: when each wait
