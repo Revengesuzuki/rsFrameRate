@@ -78,7 +78,14 @@ int main(int argc, char** argv) {
     dir = fs::temp_directory_path() / "rsframerate end to end";
     fs::create_directories(dir);
 
-    auto o = run("command = " + turret + " {fps}");
+    // A name that few Windows code pages can write.
+    const fs::path name = fs::path(argv[2]).filename(), folder = "\u015feker \u00f6l\u00e7\u00fcm";
+    fs::create_directories(dir / folder);
+    fs::copy_file(argv[2], dir / folder / name, fs::copy_options::overwrite_existing);
+    auto o = run("command = \"" + (folder / name).string() + "\" {fps}");
+    CHECK(o.code == 0 && has(o, "4 same"));
+
+    o = run("command = " + turret + " {fps}");
     CHECK(o.code == 0 && has(o, "0 different, 0 not checked, 4 same"));
 
     o = run("jobs = 4\ncommand = " + turret + " {fps} --buggy", "out.json");

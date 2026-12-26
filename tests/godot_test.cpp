@@ -18,11 +18,24 @@ constexpr const char* kProject = R"(config_version=5
 [application]
 config/name="rsframerate test"
 run/main_scene="res://main.tscn"
+[autoload]
+Early="*res://early.gd"
+[physics]
+common/physics_ticks_per_second=50
 [input]
 turn={"deadzone":0.5,"events":[]}
 walk={"deadzone":0.5,"events":[]}
 [debug]
 gdscript/warnings/unsafe_call_argument=2
+)";
+
+// Loaded before the scene. It draws a random number before anything else happens, and it
+// changes the physics rate, as a settings script does.
+constexpr const char* kEarly = R"(extends Node
+var luck := randf()
+
+func _ready() -> void:
+	Engine.physics_ticks_per_second = 60
 )";
 
 constexpr const char* kScene = R"([gd_scene load_steps=2 format=3]
@@ -61,6 +74,8 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	clock = Time.get_ticks_msec()
+	if clock % 2:  # another count of random numbers in every run, but not another seed
+		randi()
 	if home:
 		since_home += delta
 	if Input.is_action_pressed("turn"):
@@ -120,6 +135,52 @@ func _process(_delta: float) -> void:
 	steps += 0.1
 )";
 
+constexpr const char* kRandomize = R"(extends Node2D
+var speed := 0.0
+
+func _ready() -> void:
+	randomize()
+	speed = randf_range(50, 500)
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+)";
+
+// A generator of its own gets a new seed in every run even without randomize().
+constexpr const char* kGenerator = R"(extends Node2D
+var rng := RandomNumberGenerator.new()
+var speed := rng.randf_range(50, 500)
+var gone := Node.new()
+
+func _ready() -> void:
+	gone.free()
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+)";
+
+// Nothing in the scene holds this one, so only the source shows it.
+constexpr const char* kLocal = R"(extends Node2D
+var speed := 0.0
+
+# RandomNumberGenerator.new() in a comment is not one.
+func _ready() -> void:
+	var rng := RandomNumberGenerator.new()
+	speed = rng.randf_range(50, 500)
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+)";
+
+constexpr const char* kSeeded = R"(extends Node2D
+var speed := 0.0
+
+func _ready() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	speed = rng.randf_range(50, 500)
+)";
+
 std::string oneNode(const std::string& script) {
     return "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://" + script +
            "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
@@ -136,6 +197,14 @@ func _physics_process(delta: float) -> void:
 	if lives == 2 and position.x > 61.0:
 		lives = 1
 		get_tree().reload_current_scene()
+)";
+
+// A start screen that puts the next scene into the tree by hand and leaves.
+constexpr const char* kSplash = R"(extends Node2D
+func _ready() -> void:
+	get_tree().root.add_child.call_deferred(load("res://attack.tscn").instantiate())
+	get_tree().current_scene = null
+	queue_free()
 )";
 
 // The attack begins when a tween ends, and that follows the drawn frames. At 30 FPS it
@@ -164,6 +233,7 @@ look = Player:look
 look_wrong = Player:look_wrong
 clock = Player:clock
 dice = Player:dice
+luck = /root/Early:luck
 saves = Player:saves
 player = Player:position
 walked = Player:walked
@@ -207,6 +277,17 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "dice.tscn") << oneNode("dice.gd");
     std::ofstream(dir / "restart.gd") << kRestart;
     std::ofstream(dir / "restart.tscn") << oneNode("restart.gd");
+    std::ofstream(dir / "early.gd") << kEarly;
+    std::ofstream(dir / "randomize.gd") << kRandomize;
+    std::ofstream(dir / "randomize.tscn") << oneNode("randomize.gd");
+    std::ofstream(dir / "generator.gd") << kGenerator;
+    std::ofstream(dir / "generator.tscn") << oneNode("generator.gd");
+    fs::create_directories(dir / "enemies");
+    std::ofstream(dir / "enemies" / "local.gd") << kLocal;
+    std::ofstream(dir / "local.tscn") << oneNode("enemies/local.gd");
+    std::ofstream(dir / "seeded.gd") << kSeeded;
+    std::ofstream(dir / "splash.gd") << kSplash;
+    std::ofstream(dir / "splash.tscn") << oneNode("splash.gd");
     std::ofstream(dir / "attack.gd") << kAttack;
     std::ofstream(dir / "attack.tscn") << oneNode("attack.gd");
 }
@@ -229,7 +310,7 @@ int main(int argc, char** argv) {
         return 77;
     }
     const std::string tool = fs::absolute(argv[1]).string();
-    const fs::path dir = fs::temp_directory_path() / "rsframerate godot test";
+    const fs::path dir = fs::temp_directory_path() / "rsframerate godot t\u00eb\u015ft";
     writeProject(dir);
     auto scenario = [&](std::string text) {
         text.insert(text.find('\n') + 1, "godot = " + std::string(godot) + "\n");
@@ -238,6 +319,7 @@ int main(int argc, char** argv) {
     };
 
     CHECK(scenario(kScenario) == 2 && has("never imported"));
+    CHECK(has("t\u00eb\u015ft\" --import"));  // there are spaces in it
     run({godot, "--headless", "--path", dir.string(), "--import"}, dir);
 
     CHECK(scenario(kScenario) == 1);
@@ -247,6 +329,8 @@ int main(int argc, char** argv) {
     CHECK(has("DIFFERENT    look_wrong"));
     CHECK(has("NOT CHECKED  clock: two runs at 30 FPS already disagree"));
     CHECK(has("NEVER MOVED  dice"));   // the seed is fixed
+    CHECK(has("NEVER MOVED  luck"));   // for autoloads too
+    CHECK(output.find("randomize()") == std::string::npos && output.find("new seed in every run.") == std::string::npos);
     CHECK(has("NEVER MOVED  saves"));  // user:// starts empty
     CHECK(has("SAME         player.x"));
     CHECK(has("SAME         walked.x") && has("SAME         walked.y"));
@@ -289,6 +373,22 @@ int main(int argc, char** argv) {
     CHECK(has("NOT CHECKED  second: it depends on random numbers"));
     CHECK(has("DIFFERENT    steps"));
 
+    scenario(scene + "dice.tscn\n");
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("steps = .:steps"));
+    CHECK(output.find(".:first") == std::string::npos && has("depend on random numbers"));
+
+    // Why two runs disagree.
+    CHECK(scenario(scene + "randomize.tscn\n[watch]\nenemy = .:position\n") == 2);
+    CHECK(has("NOT CHECKED  enemy.x: two runs at ") && has("randomize()"));
+    CHECK(scenario(scene + "generator.tscn\n[watch]\nenemy = .:position\n") == 2);
+    CHECK(has(".:rng starts from a new seed in every run"));
+    CHECK(output.find("local.gd") == std::string::npos);
+    CHECK(scenario(scene + "local.tscn\n[watch]\nenemy = .:position\n") == 2);
+    CHECK(has("may be the reason") && has("res://enemies/local.gd:6\n"));
+    CHECK(output.find("seeded.gd") == std::string::npos);
+    scenario(scene + "generator.tscn\n");
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("# .:rng starts from a new seed"));
+
     // One event on another frame leaves a constant distance. That stays a finding.
     CHECK(scenario(scene + "restart.tscn\n[watch]\nplayer = .:position\n[input]\n"
                            "1/2 = press walk\n3/2 = release walk\n") == 1);
@@ -296,6 +396,9 @@ int main(int argc, char** argv) {
     CHECK(has("moves that far in about 17 ms"));
     CHECK(scenario(scene + "attack.tscn\n[watch]\nhealth = .:health\n") == 1);
     CHECK(has("DIFFERENT    health") && has("From about 0.6 s on it is 10 lower at 30 FPS"));
+    CHECK(scenario("[run]\nengine = godot\nseconds = 1\ntimeout = 5\njobs = 4\nscene = res://splash.tscn\n"
+                   "[watch]\nplayer = .:position\n") == 2);
+    CHECK(has("30 FPS: the scene left before its first frame"));
     if (failures) std::puts(output.c_str());
 
     fs::remove_all(dir);

@@ -108,6 +108,7 @@ void testConfig() {
     CHECK(c.allowanceFor("pos.x").percent == 2 && c.allowanceFor("pos.x").frames == 2);
     CHECK(std::abs(c.allowanceFor("yaw").period - 6.283185307) < 1e-6);
     CHECK(c.allowanceFor("other").percent == 1);
+    CHECK(c.allowanceFor("pos.left.x").percent == 2);
     CHECK((splitCommand("a \"b c\" d\\e \"\"") == std::vector<std::string>{"a", "b c", "d\\e", ""}));
 
     CHECK(has(configError("[run]\ncommand = game\n"), "{fps}"));
@@ -117,11 +118,18 @@ void testConfig() {
     CHECK(has(configError("[run]\ncommand = g {fps}\ncommand = h {fps}\n"), "set twice"));
     CHECK(has(configError("[allow]\nx = -1\n"), "negative"));
     CHECK(has(configError("[run]\ncommand = g {fps}\n[watch]\na = P:x\n"), "engine = godot"));
+    for (const std::string line : {"seconds = 3", "scene = res://a.tscn", "seed = 2", "project = game", "godot = g"})
+        CHECK(has(configError("[run]\n" + line + "\ncommand = g {fps}\n"), "only works with engine = godot"));
+    CHECK(has(configError("[run]\nengine = godot\nseconds = 1\ncommand = g {fps}\n"), "engine = command"));
+    CHECK(configError("\xEF\xBB\xBF[run]\ncommand = g {fps}\n").empty());  // as Windows editors save it
 
     const std::string godot = "[run]\nengine = godot\nseconds = 1\n[input]\n";
     CHECK(configError(godot + "1/6 = press jump\n1/6 = mouse 100 0 over 1/2\n").empty());
     CHECK(has(configError(godot + "0.55 = press jump\n"), "the nearest is 3/6"));
     CHECK(has(configError(godot + "0.5 = jump\n"), "expected 'press ACTION'"));
+    // An event that never happens would leave a scenario that tests nothing.
+    CHECK(has(configError(godot + "1 = press jump\n"), "line 5: the scenario is over by then"));
+    CHECK(configError(godot + "5/6 = mouse 100 0 over 1\n").empty());
 }
 
 void testVerdicts() {
@@ -216,6 +224,9 @@ void testOneLateEvent() {
                 CHECK(f.verdict == Finding::Different && f.growth == Growth::Late);
                 CHECK(std::abs(f.offset + lost) < 0.3 && std::abs(f.delay - 1.0 / 60) < 0.01);
                 CHECK(f.from > 0.85 && f.from < 1.6);
+                Report report;
+                report.findings = {f};
+                CHECK(has(asJson(report, "x"), "\"delay\":" + exact(f.delay)));
             }
 
     // A player who has to speed up again. At 30 FPS a step is lost, above 60 half a step
@@ -337,7 +348,7 @@ void testUnreliableRuns() {
 
     // The game pauses itself in its first frame. One, two or no physics steps ran before.
     const auto paused = compareRuns(c, play(c, [](double, double dt, double) { return std::floor(dt * 60 + 1e-6); }));
-    CHECK(paused.exitCode() == 2 && has(paused.findings.at(0).reason, "only changes in the first two frames"));
+    CHECK(paused.exitCode() == 2 && has(paused.findings.at(0).reason, "stands still after the first two frames"));
     const auto starts = compareRuns(c, play(c, [](double t, double dt, double) { return std::floor(dt * 60 + 1e-6) + (t > 1); }));
     CHECK(starts.exitCode() == 1);
 
@@ -401,6 +412,18 @@ void testRandomNumbers() {
     addSeeds(c, later, [](int k, double t) { return t * 110 + (t > 1 ? 50 * k : 0); });
     CHECK(compareRuns(c, later).exitCode() == 1);
 
+    // Two runs disagree, and the generators in them had other seeds.
+    auto reseeded = play(c, [](double, double dt, double v) { return v + dt; });
+    for (auto& run : reseeded)
+        run.seeds = {{"", run.repeat ? "[1, 2]" : "[3, 4]"}, {"A:rng", std::to_string(run.repeat)}, {"B:rng", "7"}};
+    CHECK(seedNote(compareRuns(c, reseeded)).empty());  // nothing disagrees, so there is nothing to explain
+    for (auto& run : reseeded)
+        for (auto& s : run.values["v"]) s.v *= 1 + run.repeat;
+    const auto n = compareRuns(c, reseeded);
+    CHECK((n.newSeeds == std::vector<std::string>{"", "A:rng"}));
+    CHECK(has(asText(n), "most likely with randomize()") && has(asText(n), "A:rng starts from a new seed"));
+    CHECK(!has(asText(n), "B:rng") && has(asJson(n, "x"), "\"newSeeds\":[\"global\",\"A:rng\"]"));
+
     // A value that only turns up with another seed is not a finding.
     auto extra = play(c, [](double, double dt, double v) { return v + dt; });
     addSeeds(c, extra, [](int, double t) { return t; });
@@ -427,6 +450,13 @@ void testJson() {
     const auto r = compareRuns(c, play(c, [](double, double, double v) { return v + 1; }));
     const auto j = asJson(r, "x");
     CHECK(has(j, "\"verdict\":\"different\"") && has(j, "\"growth\":\"with rate\""));
+    CHECK(has(j, "\"value\":" + exact(r.findings.at(0).at.value) + ",\"nearest\":" + exact(r.findings.at(0).at.nearest)));
+
+    // The output of a game can hold anything. JSON has to be UTF-8.
+    CHECK(jsonString("\xC5\x9F\xF0\x9F\x8E\xAE") == "\"\xC5\x9F\xF0\x9F\x8E\xAE\"");
+    CHECK(jsonString("a\xC5") == "\"a\xEF\xBF\xBD\"");
+    CHECK(jsonString("\xFE\xC5z") == "\"\xEF\xBF\xBD\xEF\xBF\xBDz\"");
+    CHECK(jsonString("\xC0\xAF\xED\xA0\x80").find('\xC0') == std::string::npos);
 }
 
 }  // namespace
