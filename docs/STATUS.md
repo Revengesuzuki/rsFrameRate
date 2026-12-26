@@ -1,8 +1,7 @@
 # Status
 
-Last updated 26 December 2026. Version 0.2.7 is released, in the private repository. The
-hints on main are newer: unit, end-to-end and Godot 4.8 tests passed on Linux with GCC 13, and
-the first two also under the sanitizers. Windows, macOS and other Godot versions were not tried.
+Last updated 26 December 2026. Version 0.2.8 is being prepared, in the private repository. It
+passed the tests on Linux. Windows and macOS are not tried yet.
 
 ## Done
 
@@ -14,7 +13,7 @@ the first two also under the sanitizers. Windows, macOS and other Godot versions
 - `action.yml`, a composite action. It builds the tool, can download Godot and writes
   the report into the job summary.
 - When two runs of a Godot scenario disagree, the report says whether random numbers are
-  the likely reason (`src/judge.cpp`, `write_seeds` in the probe, `seedNote`).
+  the likely reason (`src/judge.cpp`, `write_seeds` in the probe, `disagreementNote`).
 - Unit tests, end-to-end tests, and a Godot test that builds its own small project.
   The Godot test is skipped unless `GODOT` points to a Godot binary.
 - CI on Linux for every push. With `all_systems`, started by hand, it also runs on
@@ -27,7 +26,7 @@ the first two also under the sanitizers. Windows, macOS and other Godot versions
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.7.
+  that was repeated for 0.2.8.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
   0.2.7: all three test groups with Godot 4.8, the action with a C++ game and a Godot
   project, and the packed program. That was CI run 41 on commit 29309de.
@@ -119,6 +118,41 @@ commit d4c437f, which is 0.2.7 with the new hints.
 - **False alarms and hints:** as in the fifth group.
 - **Good enough:** the slow motion happens in all scenarios, and at most one has a false alarm.
 
+What came out:
+
+- 1974 projects from 32 code searches for scripts that set `Engine.time_scale`. The 12 are among
+  the first 157 in the order of the SHA-256 of `owner/name`. 125 of those were left out by a
+  script: no license, larger than 300 MB, Godot 3, native code or C#, no project, or the time
+  scale is only set in an add-on. The size limit was not in the plan.
+- 20 more were left out by hand. In eleven only a menu, a setting or a tool for the developer
+  changes the time scale, or it always sets it to 1. Three can't be loaded, because a file, Blender
+  or memory is missing. Three need a mouse or a finger to start. In two no key leads to the
+  slow motion, and one is a library.
+- The SHA-256 of the 12 scenario files in a row is
+  `5052a7e3e58a51bcc8c60b4d3cf1cec15f1deb1a20ed017d01ff91bb7ea12fe7`.
+
+| Result | Scenarios |
+|---|---|
+| No finding | 5 |
+| Different, and the code depends on the frame rate | 1 |
+| False alarm | 0 |
+| A value is `NOT CHECKED`, nothing is different | 6 |
+
+- **The slow motion** came in 11 scenarios, in one of them not at 144 FPS. In the last one a boss picks its attack with a new seed
+  in every run, and it came in one of eight runs. So the first goal was missed by one. The second
+  one, at most one false alarm, was reached.
+- **The finding is right.** The player joins a group one drawn frame after the start. At high rates
+  that is before the first physics step, and a far enemy then sleeps from the start. With that wait
+  tied to a physics step and a fixed number in place of a random one in a copy, all rates agree. The
+  report had no hint there, so nothing can be said about hints.
+- **`NOT CHECKED`:** two games end the slow motion by the real clock, and one has the boss from
+  above. The other three depend on random numbers. In one of those only the camera shake is to blame.
+  It draws two random numbers in every drawn frame, and then the boss gets others. With a generator of
+  its own for the shake, all rates agree. The other two were not followed to the end.
+- One change came out of this: the report now says so when slow motion begins at the same moment in
+  two runs at one rate and ends at different ones. It does in both games with the real clock. The
+  other reports are the same as before, apart from the numbers of the boss with a new seed.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -152,6 +186,10 @@ What came out:
   the 26 that were found. 15 of them got a right hint, 2 got none and none got a wrong one.
 - **The wrong ones** are both about a ball that bounces between two walls and loses a little at
   each wall. The report says that one thing went another way. It was several, one at each wall.
+  Since 0.2.8 it doesn't say that any more. One of the two now gets the hint for a difference that
+  shrinks with the length of a frame, which is right, and the other one gets none, which is fine too.
+  All eight games were played again after that: 43 right hints, none wrong, and the three without a
+  hint are still there. They are not new games any more.
 - **No hint:** a figure that stops for a timer and then goes on, in both halves, and a lift that
   moves by a fixed step per drawn frame until it is at the top. The lift moves for less time at
   high rates, so three stretches in a row with the same proportion never come.
@@ -538,6 +576,11 @@ time in physics code, and a fixed step in every frame.
 - A constant offset after a restart is only allowed when another run proves that the moment
   of the restart is the whole reason. Allowing the offset itself would also hide a dash or a
   jump that is multiplied by delta time.
+- When slow motion begins at the same moment in two runs at one rate and ends at different ones, the
+  report names the real clock and doesn't look for generators in the source. The second run waits 2 ms
+  per frame, so what the clock ends is over after fewer frames.
+- "One event" needs a lead over the reference that was the same until then. The middle values of
+  four stretches before the event may differ by 0.3 of what is left after it, and a quarter of a frame.
 - That run is made at the faster of the two rates, because only that one can move a scene
   change by a single physics step. It has to change the scene as often as the slower one,
   and no change may be further away than the allowed frames.
@@ -607,13 +650,12 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Games with slow motion of their own. The plan is above, nothing is measured yet. Use the
-   program from main, not 0.2.7, because the hints changed.
-3. Hints: a value that loses a little at several moments, such as a ball at each wall, is told as
-   one event. Look for that first, with a test that fails. The last four games are not new any
-   more, so another result needs new games.
-4. A private release 0.2.8 with the new hints, after 2 and 3. They are on main and in the
-   changelog under "Unreleased".
+2. Hints: a figure that stops for a timer and then goes on, and a lift that moves by a fixed step per
+   drawn frame until it is at the top, get none. The eight games are not new any more, so another
+   result needs new ones.
+3. A value that loses a little at several moments has no hint of its own, only no wrong one.
+4. Random numbers that a camera shake draws in every drawn frame leave many values `NOT CHECKED`.
+   The report can't tell yet that this is the reason.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
