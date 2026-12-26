@@ -12,7 +12,8 @@ Last updated 26 December 2026. Version 0.2.9 is released, in the private reposit
 - `action.yml`, a composite action. It builds the tool, can download Godot and writes
   the report into the job summary.
 - When two runs of a Godot scenario disagree, the report says whether random numbers are
-  the likely reason (`src/judge.cpp`, `write_seeds` in the probe, `disagreementNote`).
+  the likely reason (`src/judge.cpp`, `write_seeds` in the probe, `disagreementNote`). Then
+  it plays everything again with fixed seeds (`kGodotSeeds`, `addFixedSeeds`).
 - Unit tests, end-to-end tests, and a Godot test that builds its own small project.
   The Godot test is skipped unless `GODOT` points to a Godot binary.
 - CI on Linux for every push. With `all_systems`, started by hand, it also runs on
@@ -197,6 +198,36 @@ What came out:
   all 24 runs of the last two versions, and so was a goal that a timer sets once in 16. An enemy that may come in every
   drawn frame, with a chance between 0.4% and 10%, was never `SAME`, in 64 runs. A timer that is started
   again and again falls behind at slow rates, and stays `NOT CHECKED` or `DIFFERENT`.
+
+### Camera shake and new seeds
+
+The plan was written on 26 December 2026, before the first run. Two things are measured: the random
+numbers dealt again, in games with a camera shake that were not used to build them, and a new step for
+games that pick a new seed in every run. When two runs disagree and a new seed is the likely or possible
+reason, the tool plays everything again with `randomize()` and each new `RandomNumberGenerator` tied to the
+seed of the scenario. The scripts are only changed in memory. Compared are 0.2.9 and the program from the
+commit with this plan.
+
+- **Projects:** Godot 4 games with a license and a shake that takes global random numbers in every drawn
+  frame, from 28 code searches with 1972 projects, in the order of the SHA-256 of `owner/name`. Names whose SHA-256 begins with
+  less than `60` are left out, so 1196 are left. The projects that the deals were built and measured with are the first 556
+  of 1974 names in that order, so they all end near `48`. The other rules are the ones from before: no more
+  than 300 MB, no native code and no C#.
+- **The shake:** a script in a copy calls the function of the game that starts it, in physics steps 40 and
+  100, with the numbers from the first call in the source. Keys alone rarely lead to a hit.
+- **Scenarios:** 3 seconds with the keys of the fifth group, in the first scene in which the shake starts
+  and something else changes with another seed at 60 FPS. That is the main scene or one of up to six others that
+  hold the shake. Up to four values, all of them such that change with the seed and don't belong to the shake: the
+  first position with "player" in its name, another position, a number and one more position.
+- **What counts:** projects in which the shake takes at least twice as many numbers at 240 FPS as at 30,
+  and 0.2.9 says about at least one value something other than a plain `SAME`. The first 20 of them, or
+  all among the first 800 names.
+- **Right or wrong,** each in a copy: a `SAME` is right when all rates agree with a fixed number in place of
+  every random one. A value should get an answer when it is a plain `SAME` as soon as the
+  shake has a generator of its own and no seed is new. A `DIFFERENT` with fixed seeds is right when the
+  rates also differ with fixed numbers, or the code explains it.
+- **Good enough:** no wrong `SAME`, at least 9 of 10 findings with fixed seeds right, and at least half of the
+  values that should get an answer get `SAME`. This is counted for each version.
 
 ### Games made for the hints
 
@@ -637,6 +668,13 @@ time in physics code, and a fixed step in every frame.
 - When slow motion begins at the same moment in two runs at one rate and ends at different ones, the
   report names the real clock and doesn't look for generators in the source. The second run waits 2 ms
   per frame, so what the clock ends is over after fewer frames.
+- For fixed seeds the scripts are changed in memory, by the first autoload. Earlier the names of the other
+  autoloads aren't known yet, and later their `_ready` has already run. `randomize()` can't be
+  replaced from outside, and setting the seed again after each `_ready` is too late for a script that draws a
+  number right behind it.
+- A project with a method called `randomize` keeps every call of that name, because the text of a script
+  doesn't show which one is meant.
+- What two runs already agreed on is not judged again with fixed seeds, unless that shows a difference.
 - "One event" needs a lead over the reference that was the same until then. The middle values of
   four stretches before the event may differ by 0.3 of what is left after it, and a quarter of a frame.
 - That run is made at the faster of the two rates, because only that one can move a scene
