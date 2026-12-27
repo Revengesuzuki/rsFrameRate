@@ -1,7 +1,6 @@
 # Status
 
-Last updated 27 December 2026. Version 0.2.10 is released, in the private repository. The changelog has
-what is new since then.
+Last updated 27 December 2026. Version 0.2.11 is released, in the private repository.
 
 ## Done
 
@@ -14,7 +13,7 @@ what is new since then.
   the report into the job summary.
 - When two runs of a Godot scenario disagree, the report says whether random numbers are
   the likely reason (`src/judge.cpp`, `write_seeds` in the probe, `disagreementNote`). Then
-  it plays everything again with fixed seeds (`kGodotSeeds`, `addFixedSeeds`).
+  it plays everything again with fixed seeds (`kGodotScripts`, `addFixedSeeds`).
 - Unit tests, end-to-end tests, and a Godot test that builds its own small project.
   The Godot test is skipped unless `GODOT` points to a Godot binary.
 - CI on Linux for every push. With `all_systems`, started by hand, it also runs on
@@ -27,14 +26,12 @@ what is new since then.
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.10.
+  that was repeated for 0.2.11, the sanitizers with GCC.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.10: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program. Linux and macOS did that in CI run 45 on commit 34c93b7. On Windows that commit
-  does not compile, because MSVC takes no more than 16380 bytes in one string. The probe is in two pieces since then, and
-  Windows passed in CI run 46 on commit af0297c. The text of the probe is the same, and two Linux builds, one of each commit's sources, are
-  the same byte by byte.
-- The published 0.2.10 files have the SHA-256 of the ones from these two runs, where each was unpacked
+  0.2.11: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 47 on commit 28ea157. MSVC takes no more than 16380 bytes in one
+  string, so the probe is in two pieces.
+- The published 0.2.11 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
