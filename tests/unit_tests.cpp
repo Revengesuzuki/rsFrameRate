@@ -756,6 +756,36 @@ void testSometimes() {
 
 // Slow motion begins and ends with a drawn frame. In these runs the figure walks into something
 // at 0.5 s.
+// An enemy that comes and goes: at 30 FPS the value begins when it is over at the other rates.
+void testNoCommonTime() {
+    const auto c = basic();
+    for (const double from : {1.0, 1.2}) {
+        auto runs = play(c, [](double t, double dt, double) { return t * (dt > 0.02 ? 300 : 100); });
+        for (auto& run : runs)
+            std::erase_if(run.values["v"], [&](const Sample& s) { return run.rate == 30 ? s.t < from - 1e-6 : s.t > 1 + 1e-6; });
+        CHECK(compareRuns(c, runs).findings.size() == 1);  // and it comes to an end
+    }
+}
+
+// Something that is picked up right where it appears is gone after the first drawn frame at 30 FPS,
+// and nobody reports it. Another one with the same name comes later.
+void testPickedUpAtOnce() {
+    const auto c = basic();
+    const auto pickup = [&](double gone, bool atTheEnd) {
+        auto runs = play(c, [](double t, double, double) { return 100 * t; });
+        for (auto& run : runs)
+            std::erase_if(run.values["v"], [&](const Sample& s) {
+                const double t = atTheEnd ? 2 - s.t : s.t;
+                return t < 0.9 && (run.rate == 30 || t > gone);
+            });
+        return compareRuns(c, runs);
+    };
+    CHECK(pickup(0.02, false).exitCode() == 0);
+    CHECK(pickup(0.02, true).exitCode() == 0);
+    CHECK(pickup(0.2, false).exitCode() == 1);
+    CHECK(pickup(0.2, true).exitCode() == 1);
+}
+
 void testTimeScales() {
     auto c = basic();
     c.allow["*"] = parseAllowance("0.1% 0.25 frames");  // so that one physics step is too much
@@ -855,6 +885,8 @@ int main() {
     testRandomNumbers();
     testSceneChanges();
     testTimeScales();
+    testNoCommonTime();
+    testPickedUpAtOnce();
     testSometimes();
     testAngles();
     testJson();

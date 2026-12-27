@@ -20,6 +20,7 @@ config/name="rsframerate test"
 run/main_scene="res://main.tscn"
 [autoload]
 Early="*res://early.gd"
+Music="*res://music.tscn"
 [physics]
 common/physics_ticks_per_second=50
 [input]
@@ -379,6 +380,34 @@ func _process(delta: float) -> void:
 		way = self.rng.randf_range(-50, 50)
 )";
 
+// The hive needs the scene of the bee, and the bee needs the hive. That only works when Godot
+// comes to the hive first. Music is an autoload with a scene, and only Godot may load that one.
+constexpr const char* kHive = R"(class_name Hive extends Node2D
+const BEE := preload("res://bee.tscn")
+var flown := 0.0
+var bee: Bee
+
+func _ready() -> void:
+	bee = BEE.instantiate()
+	add_child(bee)
+
+func _physics_process(_delta: float) -> void:
+	flown = bee.position.x
+)";
+
+constexpr const char* kBee = R"(class_name Bee extends Node2D
+var hive: Hive
+var speed := 0.0
+
+func _ready() -> void:
+	randomize()
+	hive = get_parent()
+	speed = randf_range(50, 500) * Music.tempo
+
+func _physics_process(delta: float) -> void:
+	position.x += speed * delta
+)";
+
 // Nothing in the scene holds this one, so only the source shows it.
 constexpr const char* kLocal = R"(extends Node2D
 var speed := 0.0
@@ -646,6 +675,12 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "bots.gd") << kBots;
     std::ofstream(dir / "bot.gd") << kBot;
+    std::ofstream(dir / "hive.gd") << kHive;
+    std::ofstream(dir / "music.gd") << "extends Node2D\nvar tempo := 2.0\n";
+    std::ofstream(dir / "music.tscn") << oneNode("music.gd");
+    std::ofstream(dir / "hive.tscn") << oneNode("hive.gd");
+    std::ofstream(dir / "bee.gd") << kBee;
+    std::ofstream(dir / "bee.tscn") << oneNode("bee.gd");
     std::ofstream(dir / "shaker.gd") << kShaker;
     std::ofstream(dir / "shaker.tscn") << oneNode("shaker.gd");
     std::string bots = "[gd_scene load_steps=3 format=3]\n[ext_resource type=\"Script\" path=\"res://bots.gd\" id=\"1\"]\n"
@@ -816,6 +851,7 @@ int main(int argc, char** argv) {
     const std::string few = "[run]\nengine = godot\nseconds = 1\njobs = 3\nrates = 30 60 240\nscene = res://";
     CHECK(scenario(few + "randomize.tscn\n" + enemy) == 0);
     CHECK(has("SAME         enemy.x (seeds fixed)") && has("randomize()"));
+    CHECK(scenario(few + "hive.tscn\n[watch]\nflown = .:flown\n") == 0 && has("SAME         flown (seeds fixed)"));
     CHECK(scenario(few + "generator.tscn\n" + enemy) == 0);
     CHECK(has("SAME         enemy.x (seeds fixed)") && has(".:rng starts from a new seed in every run"));
     CHECK(output.find("local.gd") == std::string::npos);
