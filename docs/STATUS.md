@@ -319,6 +319,30 @@ fixed seeds is, because no group so far had one. Compared are 0.2.10 and the pro
 - **Good enough:** no wrong `SAME`, at least 9 of 10 values that are `DIFFERENT` right, and the new program gives at least half of the
   values that should get an answer one.
 
+What came out of the first 1500 names:
+
+- 993 have no file with a license, 48 are too large, 121 have native code or C#, 34 are not for Godot 4 and 20 have no project that can be
+  unpacked. In 115 no script asks for a new seed, and 107 were left out because of the words. Of the 62 that are left nothing differs between
+  two runs in 48, two don't run, and in three the reason is something else. 9 count. The SHA-256 of their scenarios in a row, with `%s` as the
+  folder of the project, is `88d83f3a3467646a14ee6c0d23d6f16d3564a3386bfac7e726046762872cbf9f`.
+
+| Values on which two runs of 0.2.10 disagree | 22 |
+|---|---|
+| `SAME` | 14 |
+| `NEVER MOVED` | 2 |
+| `DIFFERENT` | 3 |
+| `NOT CHECKED`, another seed changes it as much | 1 |
+| `NOT CHECKED`, two runs still disagree | 2 |
+
+- Both programs give the same answers, so these games say nothing about the third way to deal. 12 of the 14 are right. The other two
+  stand still in the copies. In one project the enemies only come with numbers that change, so its copy got a fixed row of numbers for each place.
+- **The three that are `DIFFERENT` are right.** They are in one project, and they differ with three other fixed numbers too.
+- **One change** came out of that. A function that picks something from a list is called in every drawn frame and by a timer in one of the games,
+  and both shared the numbers of that place. From Godot 4.5 on a place is now also where it was called from.
+
+**The other names,** 1501 to 3701, planned before the first run there: the same rules, and the program from the commit with this text next to
+0.2.10. All projects that count are used. Good enough is the same as above.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -785,7 +809,8 @@ time in physics code, and a fixed step in every frame.
   difference. What differs there is not a finding.
 - Three ways to deal are not three chances for a wrong `SAME`: each has to agree at all rates in two deals of its own.
 - The third way to deal goes by the place in the source and the object. An object is known by its path in the tree without the
-  numbers that Godot gives, and by how many with the same path came before it. A static function has no object, so
+  numbers that Godot gives, and by how many with the same path came before it. From Godot 4.5 on the callers belong to the
+  place, because a helper function is often used in every drawn frame and for a decision. A static function has no object, so
   everything that calls it shares its numbers.
 - What draws numbers in every drawn frame can't be dealt by the order, because then the count of frames would matter. So only
   the part after the last `_process` goes by the order, and only when it draws anything.
