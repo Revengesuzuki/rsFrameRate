@@ -109,6 +109,18 @@ var kept := []  # or the project would load them again
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
+	# In the order of the game, because two files that need each other can't be loaded in any order.
+	# Godot itself has to be the first one that loads an autoload which is a scene.
+	for p in ProjectSettings.get_property_list():
+		if p.name.begins_with("autoload/") and ProjectSettings.get_setting(p.name) != args[4]:
+			var path := str(ProjectSettings.get_setting(p.name)).trim_prefix("*")
+			if path.get_extension() == "gd":
+				kept.append(load(path))
+	var scene: String = JSON.parse_string(FileAccess.get_file_as_string(args[0])).scene
+	if scene.is_empty():
+		scene = ProjectSettings.get_setting("application/run/main_scene", "")
+	if not scene.is_empty():
+		kept.append(load(scene))
 	var texts := {}
 	var defined := {}  # methods of the project that are called like one of Godot
 	var own := {}  # variables that hold a generator

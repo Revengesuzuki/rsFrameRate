@@ -465,6 +465,7 @@ void findGrowth(Finding& f, const Config& config, const std::vector<Series>& run
         begin = std::max(begin, s.front().t);
         end = std::min(end, s.back().t);
     }
+    if (end - begin < kSameMoment) return;  // an enemy that comes and goes at other moments
     const double step = std::max(2.0 / rates.front(), (end - begin) / 30);
     // `length` is that of one of the three stretches. A part that is the same at every rate
     // hides the proportion, but the changes are still on a line over the rate.
@@ -945,11 +946,26 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
 
     // One frame more than the slack: the last frame of a run may or may not be printed.
     const double edge = slack + frame + kSameMoment;
-    if (std::abs(run.back().t - ref.back().t) > edge) {
+    // Something that is there for no longer than the allowed frames and then gone for a while may
+    // not be seen at all at a slow rate, for example a coin where the player stands.
+    const auto first = [&](const Series& s) {
+        for (std::size_t i = 0; i + 1 < s.size() && s[i].t - s.front().t < slack + kSameMoment; ++i)
+            if (s[i + 1].t - s[i].t > edge) return s[i + 1].t;
+        return s.front().t;
+    };
+    const auto last = [&](const Series& s) {
+        for (std::size_t i = s.size() - 1; i > 0 && s.back().t - s[i].t < slack + kSameMoment; --i)
+            if (s[i].t - s[i - 1].t > edge) return s[i - 1].t;
+        return s.back().t;
+    };
+    const auto apart = [&](double a, double b, double without, double other) {
+        return std::min({std::abs(a - b), std::abs(without - b), std::abs(a - other), std::abs(without - other)}) > edge;
+    };
+    if (apart(run.back().t, ref.back().t, last(run), last(ref))) {
         const double t = std::min(run.back().t, ref.back().t);
         return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
     }
-    if (std::abs(run.front().t - ref.front().t) > edge) {
+    if (apart(run.front().t, ref.front().t, first(run), first(ref))) {
         const double t = std::max(run.front().t, ref.front().t);
         return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
     }
