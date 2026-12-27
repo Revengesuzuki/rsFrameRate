@@ -1,10 +1,15 @@
 # Changelog
 
-## Not released yet
+## 0.2.11 - 27 December 2026
 
 - A third way to deal random numbers again, for bots that decide in drawn frames: every place in the scripts that draws one
   gets numbers of its own, for each object and from Godot 4.5 on for each caller. It also covers generators that a script makes itself. The scripts are only
   changed in memory.
+- When a value ended at one rate before it began at another, the program never came to an end. Fixed.
+- Something that is there for no longer than the allowed frames, at the start or the end, may be missing at another rate. A coin
+  that is picked up at once was `DIFFERENT` when another one with the same name came later.
+- With fixed seeds the scripts of the autoloads and the scene are loaded before the other scripts, as in the game. Before, two files that
+  need each other could fail to load, and the runs still disagreed.
 - The packages have the pictures of the readme.
 
 ## 0.2.10 - 27 December 2026
