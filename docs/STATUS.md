@@ -1,6 +1,6 @@
 # Status
 
-Last updated 27 December 2026. Version 0.2.11 is released, in the private repository.
+Last updated 27 December 2026. Version 0.2.12 is released, in the private repository.
 
 ## Done
 
@@ -26,16 +26,19 @@ Last updated 27 December 2026. Version 0.2.11 is released, in the private reposi
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.11, the sanitizers with GCC.
+  that was repeated for 0.2.12, the sanitizers with GCC.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.11: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 47 on commit 28ea157. MSVC takes no more than 16380 bytes in one
+  0.2.12: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 48 on commit c3d6fb6. MSVC takes no more than 16380 bytes in one
   string, so the probe is in two pieces.
-- The published 0.2.11 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 0.2.12 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
 - Two real C++ games with a variable time step.
+- 19 Godot games that hang, crash, print without end, free the nodes of the tool or change its settings, and about 160000 made-up sets of runs through the
+  comparison under the sanitizers. The mistakes from there are in the changelog of 0.2.12. A game that takes the tool's own node out of the tree
+  still runs into the timeout.
 
 ### Unreal
 
@@ -403,6 +406,41 @@ not 1500, and only 75 of them can be used, mostly because the others have no lic
 that GitHub knows as GDScript with an MIT license, with "game" in the name or the description and less than 150 MB, from a repository search for each half of
 a month from January 2024 to December 2026, up to 50 names each. Names from the other lists are left out. The first 500 are used, again in the order of the SHA-256,
 and with the same rules. Good enough is the same as above, for both lists together. The program is the one from commit 9268a02.
+
+What came out of both lists:
+
+- Of the 1820 names 1001 have no file with a license, 107 have native code or C#, 21 have no project, 148 draw no random number, 36 are not for Godot 4,
+  30 are too large and 231 were left out because of the words. Of the 246 that are left nothing differs between two seeds in 164, or no scene can be played. 82 have a scenario, and 26 of
+  those count. The SHA-256 of their scenarios in a row, with `%s` as the folder of the project, is
+  `4bb4ca0527bd29303216389a2d872b4488c5ac95330e5259533c33b71a88dd46`.
+
+| Values in the 26 projects | 0.2.11 | Planned program | 0.2.12 |
+|---|---|---|---|
+| `SAME` or `NEVER MOVED` | 37 | 37 | 37 |
+| `SAME (random numbers dealt again)` | 8 | 6 | 7 |
+| `DIFFERENT` | 10 | 9 | 10 |
+| `DIFFERENT (random numbers held still)` | 0 | 14 | 14 |
+| `DIFFERENT`, two ranges that don't touch | 0 | 2 | 1 |
+| `NOT CHECKED` because of random numbers | 32 | 18 | 17 |
+| `NOT CHECKED` for another reason | 1 | 2 | 2 |
+
+- **`DIFFERENT` with held numbers: 14 of 14 are right,** in 10 projects. Four values depend on a count of frames or a step without delta time.
+  The others follow from waits, hits and turns that are only noticed in the next drawn frame, or from a rigid body that is moved in drawn frames. In copies
+  in which that code runs in physics steps all of them agree. Two of the 14 are a figure that trembles around its goal, because the held
+  numbers give it the same goal again. In the real game it would get another one.
+- **Two ranges that don't touch:** two values of one bullet. They are right, but nothing there is a chance in a drawn frame, and the ranges were less than 0.1
+  apart. Since then the gap has to be larger than the allowance, and the report says only that a chance looks like that. No game here had such a chance.
+- **No right `DIFFERENT` was taken back.**
+- **The goal for `SAME` was missed.** One of the 6 is wrong: it differs in one of two copies with other fixed numbers. Another one stands still in
+  the copies. In 0.2.12 three of 7 differ in at least one of two such copies. They would need more than two deals.
+- **The third way to deal** gave 5 values in 4 projects their `SAME` with 0.2.11, so its goal of three projects was reached. Three of them agree in two copies with fixed
+  numbers, and two stand still there.
+- **It did not give the same numbers twice.** The path of the script that asks belongs to the place, and that was the tool's own temporary folder when the tool
+  was among the callers. So in some of these projects another call of the tool gave another answer. That is fixed in 0.2.12, with a test. With the numbers that come now, four of the
+  five values are open again.
+- **`DIFFERENT` with fixed seeds:** three values in three projects, all right. With the group before that makes seven in five projects.
+- A value that agreed in two deals and differs with held numbers was `SAME` in the planned program. Now it isn't, with a test.
+- These projects are not new any more.
 
 ### Games made for the hints
 
@@ -980,8 +1018,8 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. The measurement "One number for each place, and chances in drawn frames", see above. It also covers the third way to deal in
-   games with bots.
+2. A wrong `SAME` after two deals that agree by luck. More deals would find more of them, but each one costs a run at every rate.
+3. A real game with a chance in every drawn frame. None of the 26 had one, so that part is only shown in made-up games.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
