@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 - 27 December 2026
 
 - A value that changes with the frame rate and with another seed can be `DIFFERENT` now. The tool plays two more games in which every
   line of the scripts that draws a random number gives the same one again and again. If the rates still differ, the
@@ -8,10 +8,17 @@
 - A chance in every drawn frame, such as `if randf() < 0.01`, is found by playing the slowest and the fastest rate with eight seeds each. The
   report says between which numbers the value ended. The JSON report has `spread`.
 - The same runs take a `DIFFERENT` back when only the random numbers were behind it, for example with a rare chance that uses delta time rightly.
+- A value that is the same when the random numbers are dealt again has to be the same with held numbers too. Two deals can agree by luck.
 - `rand_weighted()`, and `shuffle()` behind an `if` on the same line, get numbers of their own too when the numbers are dealt again.
 - When a run doesn't end within `timeout`, the others are not played. Before, a game that hangs took eight times as long.
 - Ctrl+C and `kill` end the games too and remove the temporary files. Before, the games went on in the background on Linux and macOS.
 - A game that prints without end no longer fills the memory: a line is cut after 1 MB, and a run holds no more than 1000000 lines with values.
+- A value that becomes infinite or no number at all is `NOT CHECKED` by itself, with the moment. Before, the other values were lost with it.
+- A Godot game that crashes while it quits is compared, because the scenario was over by then. When one hangs, the report no longer
+  blames a line that was cut in the middle.
+- Scans need less memory, 174 MB instead of 214 MB in a test with 400 nodes, although they play more often now.
+- When a random number was drawn while the tool itself was reading a value or starting something, the name of its temporary folder went into
+  the number. So two calls of the tool could give different answers in 0.2.11. Fixed.
 - A folder in place of a scenario file, a fraction with many slashes and numbers that are too large get a message of their own.
 
 ## 0.2.11 - 27 December 2026

@@ -182,7 +182,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.11
+- uses: Revengesuzuki/rsFrameRate@v0.2.12
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -297,6 +297,11 @@ moved. `--json FILE` writes the same results for scripts.
   checked. In 14 of those two runs disagree for another reason too, such as the real clock.
 - 30 more games of that kind with version 0.2.11, and 77 values on which two runs disagree. 57 are `SAME`, and 55 of those were
   confirmed in copies. Four are `DIFFERENT`, all of them rightly. Eight don't move, and eight can't be checked.
+- 26 Godot games in which random numbers got in the way, with version 0.2.12. 0.2.11 gave up on 32 values there because of them. Now 14 of
+  these are `DIFFERENT` with held numbers. For all of them the code explains it, and the difference is gone in copies in which
+  that code runs in physics steps. 7 values in these games are `SAME` after the numbers were dealt again, but three of those
+  differ in at least one of two copies with fixed numbers, so they are probably wrong. 17 still can't be checked.
+- 19 made-up games, most of them with 12 seeds each. In the 7 with a mistake all values were `DIFFERENT`, in the 12 without one none was.
 - 13 Godot games with a camera shake next to other random numbers. Of 16 values that should get an answer 11 get one now, and
   none got one with version 0.2.9. 9 of the 16 are from the games that this was built with.
 - 12 Godot games with slow motion of their own. Five had no finding, and in one the code depends
