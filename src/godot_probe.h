@@ -517,6 +517,12 @@ class Probe extends Node:
 				return text_of(name + ".x", v.x) + text_of(name + ".y", v.y) + text_of(name + ".z", v.z)
 		return ""
 
+	# Many games only show in the number of nodes how much they make.
+	func value_of(node: Node, property: String):
+		if property == "child_count" and not property in node:
+			return node.get_child_count()
+		return node.get_indexed(NodePath(":" + property))
+
 	func path_of(node: Node) -> String:
 		var scene := get_tree().current_scene
 		if scene != null and (node == scene or scene.is_ancestor_of(node)):
@@ -543,6 +549,9 @@ class Probe extends Node:
 				names.append("velocity")
 		if node is Range:
 			names.append("value")
+		# Plain nodes often hold what the game makes.
+		if script != null or node.get_class() in ["Node", "Node2D", "Node3D"]:
+			names.append("child_count")
 		if script != null:
 			for p in node.get_property_list():
 				if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not names.has(p.name):
@@ -553,7 +562,7 @@ class Probe extends Node:
 		var group: String = script.resource_path if script != null else node.get_class()
 		var values := []
 		for p in names:
-			if text_of("v", node.get(p)).is_empty():
+			if text_of("v", value_of(node, p)).is_empty():
 				continue
 			var value := "%s:%s" % [path, p]
 			# A node that takes the place of another one goes on with its values, as in [watch].
@@ -580,7 +589,7 @@ class Probe extends Node:
 				found.erase(key)
 			elif node.is_inside_tree():
 				for f in found[key][1]:
-					var v = node.get(f[0])
+					var v = value_of(node, f[0])
 					if not typeof(v) in [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3] or is_finite(v if v is float else v.length()):
 						line += text_of(f[1], v)
 		return line
@@ -638,7 +647,7 @@ class Probe extends Node:
 			if node == null:
 				continue
 			deal("read", 0)
-			var v = node.get_indexed(NodePath(":" + str(path.get_concatenated_subnames())))
+			var v = value_of(node, str(path.get_concatenated_subnames()))
 			# A getter that draws a random number shifts those of the game each time it is read.
 			if cfg.deal > 0 and not reads.has(w.name):
 				var next_number := randi()
