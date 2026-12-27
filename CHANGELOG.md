@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `SAME (random numbers dealt again)` takes six more deals now, each at the reference rate and the fastest rate that was different. Two deals
+  often agree by luck when a mistake only shows with some random numbers. When one of the new ones differs, the value is `NOT CHECKED`.
+- `seed` in the scenario also changes the numbers of the deals and the held ones. Before, they were the same with every seed.
+
 ## 0.2.12 - 27 December 2026
 
 - A value that changes with the frame rate and with another seed can be `DIFFERENT` now. The tool plays two more games in which every

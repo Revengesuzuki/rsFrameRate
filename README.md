@@ -346,10 +346,10 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. A camera shake that draws some in every drawn frame is
   enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays
-  the scenario more often, up to 60 times instead of 8 with the default rates:
+  the scenario more often. Until a value is `SAME` that way it takes 39 times or more instead of 8 with the default rates:
   - with other seeds, to see whether they change the value as much as the rate does;
   - with the same random numbers for each step, or for each place in the scripts, at every rate. If
-    nothing is left of the difference, the value is `SAME (random numbers dealt again)`;
+    nothing is left of the difference in eight such deals, the value is `SAME (random numbers dealt again)`;
   - with one number for each place that comes again and again. If the rates still differ, the value is
     `DIFFERENT (random numbers held still)`;
   - with eight seeds at the slowest and the fastest rate. If the value always ends higher at one of them, it is
