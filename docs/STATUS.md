@@ -368,6 +368,36 @@ What came out of the other names:
 - **Left:** a figure that glides to a place that depends on the seed. The rates differ in the copies, but another seed changes it more, so it stays
   `NOT CHECKED`.
 
+### One number for each place, and chances in drawn frames
+
+The plan was written on 27 December 2026, before the first run. When another seed changes a value as much as another
+rate, the tool now plays two more games in which every place in the scripts gives the same random number again and
+again. A value that still depends on the rate in both is `DIFFERENT (random numbers held still)`. If it doesn't, the slowest and
+the fastest rate play with eight seeds each, and the value is `DIFFERENT` when it ends in two ranges that don't touch. That is
+for a chance in every drawn frame. The same runs also take a `DIFFERENT` back when only the numbers were behind it. Compared
+are 0.2.11 and the program from the commit with this plan.
+
+Before that, 19 made-up games with 12 seeds each, 12 of them right and 7 with a mistake, all with random numbers in drawn frames. They
+were used to build this, so they say little about other games.
+
+- **Projects:** Godot 4 games in which something is counted down in `_process` and a random number is drawn, from 56 code
+  searches. They are taken in the order of the SHA-256 of `owner/name`. Left out: the names that the 60 searches of the group
+  before give when they are made again, and projects with `time_scale`, "shake" or "trauma" in any script, because the groups before were
+  searched for with those. A project from the first six groups could come up again. The rules for the license, the
+  size, native code and C# are the ones from before. The first 1500 names are used.
+- **Scenarios:** 3 seconds with the keys of the fifth group, in the first scene in which seed 1 and seed 2 differ at 60 FPS. That is
+  the main scene or one of the first six others. Up to four values, all of them such that differ there: the first position with
+  "player" in its name, another position, a number and one more position.
+- **What counts:** projects in which 0.2.11 calls one of these values `DIFFERENT`, `SAME (random numbers dealt again)` or
+  `NOT CHECKED` because of random numbers.
+- **Right or wrong:** a `DIFFERENT` is right when the code explains it, and the new program doesn't say it any more in a copy in which that
+  code uses the length of a frame or physics steps. A `DIFFERENT` that the new program takes back was wrong when the code uses
+  the length of a frame rightly. A `SAME` is right when all rates agree in a copy with a fixed number in place of every random one.
+- **The third way to deal** is measured with the same games. For that 0.2.11 also plays without it. What counts is how many values
+  only get their `SAME` from it.
+- **Good enough:** at least 9 of 10 values are right that are `DIFFERENT` with held numbers or with a chance, no wrong `SAME`, and at most
+  one right `DIFFERENT` in 10 is taken back. For the third way to deal: a `SAME` in at least three projects.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -837,6 +867,16 @@ time in physics code, and a fixed step in every frame.
   numbers that Godot gives, and by how many with the same path came before it. From Godot 4.5 on the callers belong to the
   place, because a helper function is often used in every drawn frame and for a decision. A static function has no object, so
   everything that calls it shares its numbers.
+- With one number for each place it doesn't matter how often or in which order a game draws, so static functions and Godot before 4.5
+  are no problem there. The numbers come from the middle of the range, between 0.35 and 0.65. Otherwise `randf() < 2 * delta` would often
+  come true at 30 FPS and never at 240, and that is a right way to write a chance. The price is that rare things don't happen in those runs. In
+  physics steps the second question of a step gets another number than the first one, because the steps are the same at every rate.
+- Those runs count only when the scene and the time scale change at the same moments at every rate, and when the game uses no script
+  whose random numbers the tool can't replace, such as one inside a scene file.
+- "Nothing left of the difference" with held numbers is no reason for `SAME`. A chance in every drawn frame may be one that never comes true there.
+- Eight runs at each of two rates stand apart by chance once in 6435 times, when nothing in the game depends on the rate. The value at the end
+  is compared, and it was chosen before the first run.
+- A game that hangs is played once. The others of the same kind would take as long.
 - What draws numbers in every drawn frame can't be dealt by the order, because then the count of frames would matter. So only
   the part after the last `_process` goes by the order, and only when it draws anything.
 - In a drawn frame the seed belongs to the stretch of time that one frame of the slowest rate takes.
@@ -934,10 +974,8 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. A value that differs between the rates and with another seed gets no answer, even when every place in the source has the
-   same numbers at every rate and it still differs. When is that enough for `DIFFERENT`? A chance in every drawn frame,
-   static functions and Godot before 4.5 are the hard cases.
-3. The third way to deal in a real game with bots. None of the 30 projects needed it.
+2. The measurement "One number for each place, and chances in drawn frames", see above. It also covers the third way to deal in
+   games with bots.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
