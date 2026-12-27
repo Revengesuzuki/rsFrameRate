@@ -398,6 +398,12 @@ were used to build this, so they say little about other games.
 - **Good enough:** at least 9 of 10 values are right that are `DIFFERENT` with held numbers or with a chance, no wrong `SAME`, and at most
   one right `DIFFERENT` in 10 is taken back. For the third way to deal: a `SAME` in at least three projects.
 
+**More projects,** planned after the first ones were picked and before any of them was played at four rates. The searches gave 1320 new names and
+not 1500, and only 75 of them can be used, mostly because the others have no license. So a second list is added: repositories
+that GitHub knows as GDScript with an MIT license, with "game" in the name or the description and less than 150 MB, from a repository search for each half of
+a month from January 2024 to December 2026, up to 50 names each. Names from the other lists are left out. The first 500 are used, again in the order of the SHA-256,
+and with the same rules. Good enough is the same as above, for both lists together. The program is the one from commit 9268a02.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
