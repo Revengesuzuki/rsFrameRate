@@ -339,6 +339,8 @@ var speed := pace()
 var way := Vector2.ZERO
 var ways: Array[Vector2] = [Vector2(40, 0), Vector2(0, 60), Vector2(-90, 10), Vector2(20, -70)]
 var gold := 0
+var aim := Vector2.ZERO
+var flicker := Vector2.ZERO
 var unlucky := 0  # with a chance in every drawn frame, so this one is a mistake
 
 func _process(delta: float) -> void:
@@ -348,10 +350,15 @@ func _process(delta: float) -> void:
 		var next: Vector2 = ways.pick_random()
 		way = next * speed
 		ways.shuffle()
+		aim = pick(ways)
 		gold += int(ways[0].x) + randi() % 20 + randi_range(1, 5)
+	flicker = pick(ways)
 	position += way * delta
 	if randf() < 0.1:
 		unlucky += 1
+
+func pick(from: Array[Vector2]) -> Vector2:
+	return from.pick_random()
 
 static func pace() -> float:
 	return randf_range(0.5, 1.5)
@@ -792,10 +799,14 @@ int main(int argc, char** argv) {
     CHECK(output.find("dealt again") == std::string::npos);
 
     // A decision in a drawn frame gets the same number at every rate, a chance in each one does not.
-    scenario(scene + "bots.tscn\n[watch]\na = A:way\nc = C:way\ngold = B:gold\nunlucky = A:unlucky\n");
+    scenario(scene + "bots.tscn\n[watch]\na = A:way\nc = C:way\ngold = B:gold\naim = B:aim\nunlucky = A:unlucky\n");
     CHECK(has("SAME         a.x (random numbers dealt again)") && has("SAME         a.y (random numbers dealt again)"));
     CHECK(has("SAME         c.x (random numbers dealt again)") && has("SAME         gold (random numbers dealt again)"));
     CHECK(output.find("SAME         unlucky") == std::string::npos);
+    // The same function draws in every drawn frame too. Older versions don't tell who called it.
+    const bool aims = has("SAME         aim.x (random numbers dealt again)");
+    run({godot, "--version"}, dir);
+    CHECK(aims == !(output.starts_with("4.3") || output.starts_with("4.4")));
     CHECK(scenario(scene + "shaker.tscn\n[watch]\nway = .:way\n") == 0);
     CHECK(has("SAME         way (seeds fixed, random numbers dealt again)"));
     if (failures) std::puts(output.c_str());
