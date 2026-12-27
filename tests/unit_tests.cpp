@@ -75,11 +75,14 @@ void testLines() {
     CHECK(readLine("[2026.12.25-19.05.22:407][250]LogTemp: rsfr t=0.5 frame=30 x=1.25", u, e));
     CHECK(readLine("[2026.12.25-19.05.22:424][251]rsfr t=0.6 frame=36 x=1.5\r", u, e));
     CHECK(u.values["x"].size() == 2 && u.values["x"].back().v == 1.5 && u.frames.back().v == 36);
-    CHECK(!readLine("LogTemp: rsfr t=0.7 x=nan", u, e) && has(e, "not a finite number"));
+    // Not a finite number: only that value is lost.
+    CHECK(readLine("LogTemp: rsfr t=0.7 x=nan y=-inf z=1e999 w=-nan(ind) v=1", u, e));
+    CHECK(u.values["x"].size() == 2 && u.notFinite.at("x") == 0.7 && u.notFinite.size() == 4 && u.values["v"].size() == 1);
+    CHECK(!readLine("rsfr t=nan x=1", u, e) && has(e, "not a finite number"));
+    CHECK(!readLine("rsfr t=0.7 x=info", u, e) && has(e, "'info' is not a number"));
     // Lines that only mention it.
     CHECK(readLine("LogPlugin: loading rsfr version 1", u, e) && readLine("say rsfr", u, e));
     CHECK(readLine("LogTemp: notrsfr t=0.8 x=9", u, e) && u.values["x"].size() == 2);
-    CHECK(!readLine("rsfr t=1 health=nan", r, e) && has(e, "not a finite number"));
     CHECK(!readLine("rsfr t=1 health=1,5", r, e));
     CHECK(!readLine("rsfr t=1 health", r, e));
     CHECK(!readLine("rsfr t=0.4 health=1", r, e) && has(e, "backwards"));
@@ -522,6 +525,19 @@ void testUnreliableRuns() {
     CHECK(s.exitCode() == 1 && s.count(Finding::Different) == 1 && s.count(Finding::Same) == 1);
     CHECK(has(asText(s), "game seconds"));
 
+    // A value that becomes infinite doesn't take the others with it.
+    auto endless = play(c, fine);
+    for (auto& r : endless) {
+        r.values["w"] = r.values["v"];
+        if (r.rate != 240) continue;
+        r.values["w"].resize(100);
+        r.notFinite["w"] = 0.5;
+    }
+    const auto w = compareRuns(c, endless);
+    CHECK(w.exitCode() == 2 && w.count(Finding::Same) == 1 && has(asText(w), "NOT CHECKED  w: not a finite number at 240 FPS from 0.5 s on"));
+    for (auto& r : endless) r.values.erase("w"), r.notFinite["w"] = 0;
+    CHECK(compareRuns(c, endless).count(Finding::NotChecked) == 1);
+
     const auto typo = basic("[allow]\nhelth = 1\n");
     CHECK(compareRuns(typo, play(typo, fine)).exitCode() == 2);
 }
@@ -601,6 +617,11 @@ void testRandomNumbers() {
     CHECK(h.exitCode() == 1 && h.findings.at(0).held && h.findings.at(0).rate == 30);
     CHECK(has(asText(h), "DIFFERENT    v (random numbers held still)") && has(asJson(h, "x"), "\"randomNumbers\":\"held still\""));
     CHECK(h.findings.at(0).atEnd.at(0) == 80 && h.findings.at(0).atEnd.at(3) == 100);  // the numbers are from those runs
+    // Two deals can agree by luck. What differs with one number for each place differs without luck.
+    CHECK(compareRuns(c, deal(deal(held, 0, 90, 90), 1, 70, 70)).exitCode() == 1);
+    // When only one of the two differs, that is enough to doubt the deals.
+    CHECK(compareRuns(c, deal(deal(deal(deal(enemy, 6, 40, 50), 7, 90, 90), 0, 90, 90), 1, 70, 70)).exitCode() == 2);
+    CHECK(compareRuns(c, deal(deal(deal(deal(enemy, 6, 50, 50), 7, 90, 90), 0, 90, 90), 1, 70, 70)).exitCode() == 0);
     // Not in one of them, one is missing or broken, the other rates are the ones that differ, the scene
     // changed at another moment, or a script got numbers from somewhere else.
     CHECK(compareRuns(c, deal(deal(random, 6, 40, 50), 7, 90, 90)).exitCode() == 2);
@@ -648,6 +669,7 @@ void testRandomNumbers() {
     CHECK(has(asText(apart), "8 runs with other random numbers") && has(asText(apart), "between 260 and 272 at 30 FPS"));
     CHECK(has(asJson(apart, "x"), "\"spread\":{\"runs\":8,\"rates\":[30,240],\"ended\":[[260,272],[200,220]]}"));
     CHECK(compareRuns(c, chance(random, 130, 128)).exitCode() == 2);
+    CHECK(compareRuns(c, chance(random, 130, 123.5)).exitCode() == 2);  // 1 between them, and 2.2 is allowed
     CHECK(compareRuns(c, chance(random, 130, 100, 6)).exitCode() == 2);  // seven are too few
     // The seeds change it a little, so it stays a finding until more is known.
     CHECK(compareRuns(c, chance(little, 130, 128)).exitCode() == 1);

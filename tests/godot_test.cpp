@@ -423,6 +423,47 @@ func number(from) -> float:
 	return from.randf()
 )";
 
+// Reading "luck" draws the number that "figure" goes to.
+constexpr const char* kMeter = R"(extends Node2D
+var goal := 0.0
+var figure := 0.0
+var luck: float:
+	get:
+		if goal == 0.0:
+			goal = randf_range(10.0, 100.0)
+		return goal
+
+func _process(_delta: float) -> void:
+	figure = lerpf(figure, goal, 0.05)
+)";
+
+// Hangs in the middle of the scenario, or crashes when Godot quits, because the thread still runs.
+constexpr const char* kStuck = R"(extends Node2D
+var long_way := 0.0
+var time := 0.0
+
+func _process(delta: float) -> void:
+	long_way += delta * PI
+	time += delta
+	while time > 0.8:
+		pass
+)";
+constexpr const char* kThread = R"(extends Node2D
+var worker := Thread.new()
+
+func _ready() -> void:
+	worker.start(func():
+		while true:
+			OS.delay_msec(1))
+
+func _physics_process(delta: float) -> void:
+	position.x += 100.0 * delta
+	if position.x > 90.0:
+		position.y = INF
+	if position.x > 50.0:
+		rotation = NAN
+)";
+
 // One generator for the shake and for the decisions.
 constexpr const char* kShaker = R"(extends Node2D
 var rng := RandomNumberGenerator.new()
@@ -737,6 +778,12 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "glide.tscn") << oneNode("glide.gd");
     std::ofstream(dir / "loose.gd") << kLoose;
     std::ofstream(dir / "loose.tscn") << oneNode("loose.gd");
+    std::ofstream(dir / "meter.gd") << kMeter;
+    std::ofstream(dir / "meter.tscn") << oneNode("meter.gd");
+    std::ofstream(dir / "stuck.gd") << kStuck;
+    std::ofstream(dir / "stuck.tscn") << oneNode("stuck.gd");
+    std::ofstream(dir / "thread.gd") << kThread;
+    std::ofstream(dir / "thread.tscn") << oneNode("thread.gd");
     std::ofstream(dir / "bots.gd") << kBots;
     std::ofstream(dir / "bot.gd") << kBot;
     std::ofstream(dir / "hive.gd") << kHive;
@@ -916,6 +963,22 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "shaker.tscn\n[watch]\nway = .:way\nkind = .:kind\n") == 0);
     CHECK(has("SAME         kind (seeds fixed, random numbers dealt again)"));
     CHECK(has("SAME         way (seeds fixed, random numbers dealt again)"));
+    if (failures) std::puts(output.c_str());
+
+    // The temporary folder has another name each time, and that must not change the numbers.
+    scenario(scene + "meter.tscn\n[watch]\nluck = .:luck\nfigure = .:figure\n");
+    CHECK(has("DIFFERENT    figure (random numbers held still)"));
+    const std::string meter = output;
+    run({tool, "test.rsfr"}, dir);
+    CHECK(output == meter);
+
+    // What the game wrote until it hung is cut in the middle of a line, but that is not the reason.
+    CHECK(scenario("[run]\nengine = godot\nseconds = 1\ntimeout = 5\nrates = 240 60\nreference = 240\nscene = res://stuck.tscn\n"
+                   "[watch]\na = .:long_way\nb = .:long_way\nc = .:long_way\n") == 2);
+    CHECK(has("60 FPS: still running after 5 s") && has("240 FPS: not played"));
+    // When the game crashes after the scenario was over, that changes nothing.
+    CHECK(scenario("[run]\nengine = godot\nseconds = 1\nscene = res://thread.tscn\n[watch]\nplayer = .:position\nturn = .:rotation\n") == 2);
+    CHECK(has("SAME         player.x") && has("NOT CHECKED  player.y: not a finite number at 30 FPS from ") && has("NOT CHECKED  turn: not a finite number"));
     if (failures) std::puts(output.c_str());
 
     // Why two runs disagree.
