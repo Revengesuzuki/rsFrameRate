@@ -343,6 +343,34 @@ What came out of the first 1500 names:
 **The other names,** 1501 to 3701, planned before the first run there: the same rules, and the program from the commit with this text next to
 0.2.10. All projects that count are used. Good enough is the same as above.
 
+What came out of the other names:
+
+- 21 projects count. The SHA-256 of their scenarios in a row is `8ff0fc38c9a51fa9ab9834d61891114532c5d33b087c0527c2863ed3005087f6`.
+
+| Values on which two runs disagree | 55 |
+|---|---|
+| `SAME` | 36 |
+| `NEVER MOVED` | 6 |
+| `DIFFERENT` | 1 |
+| `NOT CHECKED`, another seed changes it as much | 2 |
+| `NOT CHECKED`, two runs still disagree | 6 |
+| No answer, because the program did not come to an end | 4 |
+
+- **Both programs give the same answers here too,** so the third way to deal has only helped in made-up games so far. No `SAME` is wrong:
+  all 36 are right in a copy with a fixed row of numbers for each place. With one number for everything two of them differ or stand still,
+  because all enemies then begin at the same point, or the figure never turns.
+- **`DIFFERENT` with fixed seeds:** four values in two projects in both halves, all of them right. That is few.
+- Three of the six on which two runs still disagree do so in the copies too.
+- **Three mistakes in the tool** came out of this, each with a test that failed before:
+  - When a value ends at one rate before it begins at another, the search for a hint never ended. One of the games did that, with 0.2.10 too.
+  - A coin that is picked up in the very first frame is not seen at 30 FPS, and another one with the same name came later. That was
+    `DIFFERENT`, a false alarm. What is there for no longer than the allowed frames at the start or the end doesn't count any more.
+  - Two files that need each other could not be loaded when the seeds were fixed, because the scripts came in the order of their names. Now the
+    scripts of the autoloads and the scene are loaded first, as in the game.
+- With these fixes seven more values are `SAME`, and all seven are right. These projects are not new any more.
+- **Left:** a figure that glides to a place that depends on the seed. The rates differ in the copies, but another seed changes it more, so it stays
+  `NOT CHECKED`.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
@@ -828,6 +856,8 @@ time in physics code, and a fixed step in every frame.
   autoloads aren't known yet, and later their `_ready` has already run. `randomize()` can't be
   replaced from outside, and setting the seed again after each `_ready` is too late for a script that draws a
   number right behind it.
+- Before the scripts are changed, the scripts of the autoloads and the scene are loaded, in the order of the game. An autoload
+  that is a scene is left to Godot. When the tool had loaded it before, Godot could not make it.
 - A project with a method called `randomize` keeps every call of that name, because the text of a script
   doesn't show which one is meant.
 - What two runs already agreed on is not judged again with fixed seeds, unless that shows a difference.
@@ -907,9 +937,10 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Games in which a value is `DIFFERENT` with fixed seeds. None of the 24 has one.
-3. Numbers that a game with bots draws in drawn frames, when a decision falls there. They get no answer
-   from either way to deal.
+2. A value that differs between the rates and with another seed gets no answer, even when every place in the source has the
+   same numbers at every rate and it still differs. When is that enough for `DIFFERENT`? A chance in every drawn frame,
+   static functions and Godot before 4.5 are the hard cases.
+3. The third way to deal in a real game with bots. None of the 30 projects needed it.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
