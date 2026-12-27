@@ -22,6 +22,10 @@ std::vector<Recording> runOtherSeeds(const Config& config);
 
 // One more run at every rate. Each step begins with random numbers of its own, so it does not
 // matter how many were drawn before. `deal` is 0 or higher, and each one gives other numbers.
+// See Recording::repeat for the kinds.
 std::vector<Recording> runDealt(const Config& config, int deal);
+
+// `count` more runs with other seeds at the slowest and at the fastest rate.
+std::vector<Recording> runMoreSeeds(const Config& config, int count);
 
 }  // namespace rsfr

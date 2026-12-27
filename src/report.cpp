@@ -37,8 +37,15 @@ std::string lastSeen(const Finding& f) {
     return f.lastSeen > 0 ? " (last seen at " + word(f.lastSeen) + " s)" : "";
 }
 
+// How the tool dealt with the random numbers of a value.
+std::string randomNote(const Finding& f) {
+    const std::string numbers = f.dealt ? "random numbers dealt again" : f.held ? "random numbers held still" : "";
+    if (!f.seedsFixed) return numbers.empty() ? "" : " (" + numbers + ")";
+    return " (seeds fixed" + (numbers.empty() ? "" : ", " + numbers) + ")";
+}
+
 void addDifferent(std::string& out, const Report& r, const Finding& f) {
-    out += "DIFFERENT    " + f.name + (f.seedsFixed ? " (seeds fixed)" : "") + "\n";
+    out += "DIFFERENT    " + f.name + randomNote(f) + "\n";
     std::vector<std::string> rates;
     for (const int rate : r.rates) rates.push_back(std::to_string(rate) + " FPS");
     out += row("", rates);
@@ -52,6 +59,13 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
         out += "    First at " + std::to_string(f.rate) + " FPS: " + word(f.at.value) + ". The closest " +
                std::to_string(r.reference) + " FPS gets around that moment is " + word(f.at.nearest) +
                ", and " + word(f.at.allowed) + " is allowed.\n";
+    }
+    if (f.spread) {
+        const Spread& s = *f.spread;
+        const auto range = [](double low, double high) { return low == high ? "at " + word(low) : "between " + word(low) + " and " + word(high); };
+        out += "    In " + std::to_string(s.runs) + " runs with other random numbers it ended " + range(s.low[0], s.high[0]) + " at " +
+               std::to_string(r.rates.front()) + " FPS and\n    " + range(s.low[1], s.high[1]) + " at " + std::to_string(r.rates.back()) +
+               " FPS. That is what a chance looks like that is\n    taken in every drawn frame, however long a frame is.\n";
     }
     if (f.growth == Growth::Waits) {
         out += row("s for a step", words(f.changes));
@@ -126,7 +140,7 @@ std::vector<int> ratesOf(const std::vector<int>& rates, const std::vector<MovedC
 
 std::string movedNote(const Report& r, const Finding& f) {
     const bool scene = !ratesOf(f.moved, r.sceneChanges).empty(), scale = !ratesOf(f.moved, r.timeScales).empty();
-    if (f.dealt) return f.seedsFixed ? " (seeds fixed, random numbers dealt again)" : " (random numbers dealt again)";
+    if (f.dealt) return randomNote(f);
     const std::string seeds = f.seedsFixed ? "seeds fixed" : "";
     const std::string moved = scene && scale ? "scene and time scale changes moved" : scene ? "scene change moved" : scale ? "time scale change moved" : "";
     if (seeds.empty() && moved.empty()) return "";
@@ -225,6 +239,10 @@ std::string asText(const Report& r) {
     if (std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.dealt; }))
         out += "    Another rate only changes which random numbers a marked value gets. With the\n"
                "    same ones at every rate, the marked values are the same.\n";
+    if (std::any_of(r.findings.begin(), r.findings.end(), [](const Finding& f) { return f.held; }))
+        out += "    With another seed a marked value changes too. But it still depends on the frame rate when\n"
+               "    every line that draws a random number gives the same one again and again. The numbers\n"
+               "    above are from such a run.\n";
     for (const auto& name : r.reads)
         out += "    Reading " + name + " takes random numbers, because its getter draws them. That shifts the\n"
                "    ones of the game, so leave it out of [watch].\n";
@@ -287,6 +305,13 @@ std::string asJson(const Report& r, const std::string& scenario) {
         if (const auto rates = ratesOf(f.moved, r.timeScales); !rates.empty())
             out += ",\"timeScaleMoved\":" + rateList(rates);
         if (f.random) out += std::string(",\"randomNumbers\":") + (f.dealt ? "\"dealt again\"" : "\"seed\"");
+        if (f.spread) {
+            const Spread& s = *f.spread;
+            out += ",\"spread\":{\"runs\":" + std::to_string(s.runs) + ",\"rates\":[" + std::to_string(r.rates.front()) + "," +
+                   std::to_string(r.rates.back()) + "],\"ended\":[[" + exact(s.low[0]) + "," + exact(s.high[0]) + "],[" +
+                   exact(s.low[1]) + "," + exact(s.high[1]) + "]]}";
+        }
+        if (f.held) out += ",\"randomNumbers\":\"held still\"";
         if (f.seedsFixed) out += ",\"seedsFixed\":true";
         if (f.lastSeen > 0) out += ",\"lastSeen\":" + exact(f.lastSeen);
         if (f.verdict == Finding::Different) {

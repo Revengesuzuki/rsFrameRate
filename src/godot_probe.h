@@ -48,7 +48,7 @@ func _initialize() -> void:
 // Changes the scripts of the game in memory, never on the disk. With "seeds" every new seed that a
 // script asks for comes from the global random numbers instead, and those start from the same seed in
 // every run. With a deal, every place in the source that draws a global random number gets numbers of
-// its own, for each object that comes there.
+// its own, for each object that comes there. From the third deal on a place gives the same number again and again.
 inline constexpr const char* kGodotScripts = R"gd(extends Node
 
 # Holds the random numbers of each place and object.
@@ -57,6 +57,20 @@ class Dealer extends RefCounted:
 	var names := {}
 	var known := {}  # how many objects had the same place in the tree
 	var numbers := {}
+	# In the last two deals, as soon as the scene has begun. It no longer matters then how often or in
+	# which order something draws.
+	var held := false
+	var part := 0  # goes up with every part of a frame
+	var counted := true  # does the same happen in this part at every rate?
+	var taken := {}  # how often a place was asked in the last part
+	var loose := []  # scripts with random numbers that could not be replaced
+	var left := RegEx.create_from_string("(?<!func |as RandomNumberGenerator\\)\\.)\\b(?:randf|randi|randf_range|randi_range|randfn|rand_weighted|pick_random|shuffle)\\s*\\(")
+
+	func draws(text: String) -> bool:
+		for line in text.split("\n"):
+			if left.search(line.get_slice("#", 0)) != null:
+				return true
+		return false
 
 	# The same object has to get the same name at every rate. Numbers like the one in @Enemy@2
 	# depend on what else came into the tree.
@@ -68,6 +82,11 @@ class Dealer extends RefCounted:
 			var place := ""
 			if object is Node and object.is_inside_tree():
 				place = RegEx.create_from_string("@\\d+").sub(str(object.get_path()), "", true)
+			if deal > 2:  # nor on what came there without a place in the tree
+				var script = object.get_script()
+				place = "%s %s" % [script.resource_path if script != null else "", place]
+				if place.ends_with(" "):
+					return place
 			known[place] = known.get(place, 0) + 1
 			names[id] = "%s %d" % [place, known[place]]
 		return names[id]
@@ -81,11 +100,30 @@ class Dealer extends RefCounted:
 					if trace.get_frame_file(i) != get_script().resource_path.get_slice("::", 0):
 						place += " %s:%d" % [trace.get_frame_file(i), trace.get_frame_line(i)]
 		var key := [object.get_instance_id() if object != null else 0, place]
+		if held:
+			return still(object, place, key)
 		if not numbers.has(key):
 			var own := RandomNumberGenerator.new()
 			own.seed = hash([deal, name_of(object), place]) * 0x9E3779B97F4A7C1
 			numbers[key] = own
 		return numbers[key]
+
+	# In a physics step the second question gets another number than the first one, because the steps are
+	# the same at every rate. In a drawn frame it only does after 50, for a loop that waits for another one.
+	func still(object: Object, place: String, key: Array) -> RandomNumberGenerator:
+		var last: Array = taken.get(key, [-1, 0])
+		var times: int = last[1] + 1 if last[0] == part else 0
+		taken[key] = [part, times]
+		var own := RandomNumberGenerator.new()
+		var from := hash([deal, name_of(object), place, times if counted or times >= 50 else 0])
+		# From the middle, or a chance that fits the length of a frame would come true at slow rates only.
+		for i in 1000:
+			var number := hash([from, i]) * 0x9E3779B97F4A7C1
+			own.seed = number
+			if absf(own.randf() - 0.5) < 0.15:
+				own.seed = number
+				break
+		return own
 
 	# For reduce(), and takes one number however long the array is.
 	func picker(object: Object, place: String) -> Callable:
@@ -143,14 +181,16 @@ func _init() -> void:
 		dealer.deal = deal
 		Engine.set_meta("rsframerate", dealer)
 	var draw := RegEx.create_from_string("(?<![\\w.$%%])(?<!func )((?:\\w+\\.)*(?:%s)\\.)?" % ("|".join(own.keys()) if not own.is_empty() else "-") +
-		"(randf|randi|randf_range|randi_range|randfn)\\s*\\(" +
-		"|\\.\\s*(pick_random)\\s*\\(\\s*\\)|^(\\s*)([\\w.$]+)\\.(shuffle)\\s*\\(\\s*\\)")
+		"(randf|randi|randf_range|randi_range|randfn|rand_weighted)\\s*\\(" +
+		"|\\.\\s*(pick_random)\\s*\\(\\s*\\)|(^\\s*|[:;]\\s*)([\\w.$\\[\\]]+)\\.(shuffle)\\s*\\(\\s*\\)")
 	for path in texts:
 		var text: String = texts[path]
 		for pattern in changes:
 			text = RegEx.create_from_string(pattern).sub(text, changes[pattern], true)
 		if deal > 0:
 			text = with_places(text, path, defined, draw)
+		if deal > 2 and Engine.get_meta("rsframerate").draws(text):
+			Engine.get_meta("rsframerate").loose.append(path)
 		if text == texts[path]:
 			continue
 		var script = load(path)
@@ -160,6 +200,8 @@ func _init() -> void:
 		if script.reload(true) != OK:
 			script.source_code = texts[path]
 			script.reload(true)
+			if deal > 2 and Engine.get_meta("rsframerate").draws(texts[path]):
+				Engine.get_meta("rsframerate").loose.append(path)
 		kept.append(script)
 
 # The numbers are counted for each place, so that it doesn't matter what others draw in between.
@@ -240,6 +282,7 @@ class Probe extends Node:
 	var steps := 0  # physics steps since the scene began
 	var late := 0  # with cfg.deal 3 and 4: frames so far in which something after the last _process drew numbers
 	var expected := -1  # the first number of that part, until it is over
+	var dealer: Object  # with cfg.deal 7 and 8, see kGodotScripts
 	var timers := {}  # with cfg.deal: how many timers had the same place in the tree
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
@@ -279,6 +322,9 @@ class Probe extends Node:
 		seed(int(cfg.seed))
 		# The way a game does it. Scripts can then use current_scene in _ready.
 		get_tree().change_scene_to_packed(packed)
+		if cfg.deal > 6:
+			dealer = Engine.get_meta("rsframerate")
+			get_tree().node_added.connect(look_inside)
 		get_tree().node_added.connect(scene_added)
 		get_tree().physics_frame.connect(frame_began)
 		get_tree().process_frame.connect(frame_began)
@@ -300,6 +346,8 @@ class Probe extends Node:
 			return
 		if n == 0:
 			Engine.physics_ticks_per_second = ticks
+			if dealer != null:
+				node.ready.connect(func(): dealer.held = true, CONNECT_ONE_SHOT)
 			return
 		# A new scene begins when a drawn frame is over. What counts is the last physics step
 		# before it, because the next one is the first that the scene sees.
@@ -321,6 +369,9 @@ class Probe extends Node:
 		if cfg.deal > 0:
 			# Seeds that are close to each other give similar first numbers.
 			seed(hash([int(cfg.deal), part, number]) * 0x9E3779B97F4A7C1)
+		if dealer != null:
+			dealer.part += 1
+			dealer.counted = not part in ["frame", "late", "read"]
 
 	# What comes after the last _process: timers, tweens and calls that wait. In the first two deals
 	# the moment decides about the numbers. A chain of waits gets there later at slow rates, so in the
@@ -554,6 +605,21 @@ class Probe extends Node:
 					if typeof(v) == TYPE_OBJECT and is_instance_valid(v) and v is RandomNumberGenerator:
 						out.store_line("seed %s:%s\t%d" % [path_of(node), p.name, v.seed])
 
+	# Does the game hold this script? Two that always do are Godot and this function.
+	func used(path: String) -> bool:
+		if "::" in path:
+			return true
+		if not ResourceLoader.has_cached(path):
+			return false
+		var script: Resource = load(path)
+		return script.get_reference_count() > 2 + get_tree().root.get_meta("rsframerate_scripts").count(script)
+
+	# Those are not changed, because they are not in a file of their own.
+	func look_inside(node: Node) -> void:
+		var script = node.get_script()
+		if script is GDScript and "::" in script.resource_path and dealer.draws(script.source_code) and not script.resource_path in dealer.loose:
+			dealer.loose.append(script.resource_path)
+
 	func sample() -> String:
 		if cfg.scan:
 			return sample_all()
@@ -618,6 +684,10 @@ class Probe extends Node:
 					out.store_line("missing " + w.name)
 			if cfg.deal == 0:
 				write_seeds()
+			if dealer != null:
+				for path in dealer.loose:
+					if used(path):
+						out.store_line("loose " + path)
 			out.store_line("done")
 			out.close()
 			get_tree().quit(0)

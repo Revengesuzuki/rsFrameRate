@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "child_process.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -8,7 +10,6 @@
 #ifdef _WIN32
 #include <windows.h>
 
-#include <algorithm>
 #include <cwctype>
 #include <map>
 #include <thread>
@@ -31,11 +32,14 @@ class LineSplitter {
 public:
     explicit LineSplitter(const std::function<void(std::string_view)>& f) : onLine(f) {}
     void add(const char* data, std::size_t n) {
-        buffer.append(data, n);
-        std::size_t start = 0;
-        for (std::size_t end; (end = buffer.find('\n', start)) != std::string::npos; start = end + 1)
-            emit(std::string_view(buffer).substr(start, end - start));
-        buffer.erase(0, start);
+        for (std::string_view rest(data, n); !rest.empty();) {
+            const auto end = rest.find('\n');
+            buffer.append(rest.substr(0, std::min(end, kLongestLine - buffer.size())));
+            if (end == std::string_view::npos) return;
+            emit(buffer);
+            buffer.clear();
+            rest.remove_prefix(end + 1);
+        }
     }
     void finish() {
         if (!buffer.empty()) emit(buffer);
@@ -56,6 +60,59 @@ using Clock = std::chrono::steady_clock;
 }  // namespace
 
 #ifndef _WIN32
+
+namespace {
+
+std::atomic<pid_t> games[64];  // as many as `jobs` can be
+std::atomic<int> stopped{0};
+static_assert(std::atomic<pid_t>::is_always_lock_free && std::atomic<int>::is_always_lock_free);
+
+extern "C" void onStop(int signal) {
+    const int before = errno;
+    stopped = signal;
+    for (const auto& game : games)
+        if (const pid_t pid = game; pid > 0) kill(-pid, SIGKILL);
+    errno = before;
+}
+
+// Keeps a game on the list while it runs.
+class Listed {
+public:
+    explicit Listed(pid_t pid) {
+        for (auto& game : games) {
+            pid_t none = 0;
+            if (game.compare_exchange_strong(none, pid)) {
+                place = &game;
+                break;
+            }
+        }
+        if (stopped) kill(-pid, SIGKILL);  // it came before this one was on the list
+    }
+    ~Listed() {
+        if (place) *place = 0;
+    }
+    Listed(const Listed&) = delete;
+    Listed& operator=(const Listed&) = delete;
+
+private:
+    std::atomic<pid_t>* place = nullptr;
+};
+
+}  // namespace
+
+void stopGamesOnSignals() {
+    for (const int signal : {SIGINT, SIGTERM, SIGHUP}) {
+        struct sigaction now {};
+        // nohup and the background of a shell ignore some, and that has to stay so.
+        if (sigaction(signal, nullptr, &now) != 0 || now.sa_handler == SIG_IGN) continue;
+        now = {};
+        now.sa_handler = onStop;
+        now.sa_flags = SA_RESTART;
+        sigaction(signal, &now, nullptr);
+    }
+}
+
+int stopSignal() { return stopped; }
 
 ProcessResult runProcess(const std::vector<std::string>& command, const std::filesystem::path& dir,
                          const std::vector<std::pair<std::string, std::string>>& env,
@@ -133,6 +190,7 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
         return result;
     }
     result.started = true;
+    const Listed listed(pid);
 
     LineSplitter lines(onLine);
     const auto deadline = Clock::now() + std::chrono::duration<double>(timeoutSeconds);
@@ -186,6 +244,9 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
 }
 
 #else
+
+void stopGamesOnSignals() {}
+int stopSignal() { return 0; }
 
 namespace {
 

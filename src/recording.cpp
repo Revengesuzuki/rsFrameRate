@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <optional>
 
+#include "config.h"
 #include "text.h"
 
 namespace rsfr {
@@ -64,6 +65,10 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
         else s.push_back({*t, v});
         return true;
     };
+    if (into.lines++ >= kMostFrames) {
+        error = "more than " + std::to_string(kMostFrames) + " lines";
+        return false;
+    }
     if (frame && !add(into.frames, *frame)) return false;
     for (const auto& [name, v] : found)
         if (!add(into.values[name], v)) return false;

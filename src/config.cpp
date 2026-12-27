@@ -20,9 +20,13 @@ namespace {
 double number(std::string_view s, int line) {
     // 1/6 is easier to read than 0.166667 and is exact.
     if (const auto slash = s.find('/'); slash != std::string_view::npos) {
-        const double below = number(s.substr(slash + 1), line);
+        const std::string_view rest = s.substr(slash + 1);
+        if (rest.find('/') != std::string_view::npos) fail(line, "expected one / in a fraction");
+        const double below = number(rest, line);
         if (below == 0) fail(line, "division by zero");
-        return number(s.substr(0, slash), line) / below;
+        const double v = number(s.substr(0, slash), line) / below;
+        if (!std::isfinite(v)) fail(line, "'" + std::string(s) + "' is not a number");
+        return v;
     }
     const auto v = toNumber(s);
     if (!v) fail(line, "'" + std::string(s) + "' is not a number");
@@ -201,7 +205,10 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         } else if (key == "reference") {
             c.reference = whole(value, lineNo, 1, 10000);
             referenceSet = true;
-        } else if (key == "timeout") c.timeout = positive(value, lineNo);
+        } else if (key == "timeout") {
+            c.timeout = positive(value, lineNo);
+            if (c.timeout > 1e6) fail(lineNo, "must be at most 1000000");
+        }
         else if (key == "jobs") c.jobs = whole(value, lineNo, 1, 64);
         else if (key == "command") c.command = splitCommand(value);
         else if (key == "godot") c.godot = value;
@@ -233,6 +240,8 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         if (const auto it = set.find("command"); it != set.end())
             fail(it->second, "'command' only works with engine = command");
         if (c.seconds <= 0) throw ConfigError("[run] needs seconds for engine = godot");
+        if (c.seconds * c.rates.back() > kMostFrames)
+            fail(set.at("seconds"), "that is more than " + std::to_string(kMostFrames) + " frames at " + std::to_string(c.rates.back()) + " FPS");
         for (const auto& [t, line] : boundaries) requireFrameBoundary(t, c.rates, line);
         for (const auto& [t, line] : inputs)
             if (t > c.seconds - 1e-6) fail(line, "the scenario is over by then");
@@ -243,6 +252,8 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
 }
 
 Config loadConfig(const std::filesystem::path& file) {
+    // Linux opens a folder like a file.
+    if (std::filesystem::is_directory(file)) throw ConfigError("that is a folder");
     std::ifstream in(file, std::ios::binary);
     if (!in) throw ConfigError("can't open the file");
     std::ostringstream all;

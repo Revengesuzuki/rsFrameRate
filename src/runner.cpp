@@ -86,6 +86,8 @@ void runCommand(const Config& c, Recording& run) {
         if (rsfrPart(line).empty()) tail.add(line);
     });
     run.error = outcome(r, command[0], c.timeout);
+    run.hung = r.timedOut;
+    if (r.timedOut && !bad.empty()) run.error += ", and " + bad;
     if (!run.error.empty() && r.started) run.error += tail.text();
     if (!run.error.empty()) return;
     // A cut number still looks like a number, so the run can't be trusted.
@@ -95,7 +97,13 @@ void runCommand(const Config& c, Recording& run) {
 }
 
 long long seedOf(const Config& c, const Recording& run) {
+    if (run.repeat >= kMoreSeeds) return c.seed + 4 + run.repeat - kMoreSeeds;
     return c.seed + (run.repeat < kOtherSeeds || run.repeat >= kDealt ? 0 : 1 + run.repeat - kOtherSeeds);
+}
+
+// 0 when the random numbers are not dealt.
+int dealOf(const Recording& run) {
+    return run.repeat < kDealt || run.repeat >= kMoreSeeds ? 0 : run.repeat - kDealt + 1;
 }
 
 std::string probeSettings(const Config& c, const Recording& run) {
@@ -106,7 +114,7 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"scales\":[";
     for (std::size_t i = 0; i < run.timeScales.size(); ++i)
         s += std::string(i ? "," : "") + "[" + exact(run.timeScales[i].at) + "," + exact(run.timeScales[i].scale) + "]";
-    s += "],\"deal\":" + std::to_string(std::max(0, run.repeat - kDealt + 1)) +
+    s += "],\"deal\":" + std::to_string(dealOf(run)) +
          ",\"slowest\":" + std::to_string(c.rates.front()) + ",\"like\":" + std::to_string(run.like) + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
@@ -151,7 +159,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
         (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
-    const int places = std::max(0, run.repeat - kDealtByPlace + 1);
+    const int places = std::max(0, dealOf(run) - (kDealtByPlace - kDealt));
     if (c.fixSeeds || places > 0) {
         command.push_back((temp / "scripts.gd").string());
         command.push_back(c.fixSeeds ? "seeds" : "no seeds");
@@ -162,6 +170,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const auto r = runProcess(command, project, env, c.timeout,
                               [&](std::string_view line) { tail.add(line); });
 
+    run.hung = r.timedOut;
     bool done = false;
     std::string error;
     std::map<std::string, std::string> paths;  // the short names a scan uses
@@ -183,6 +192,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             run.timeScales.push_back({number(1), number(2), number(3)});
         }
         else if (line.starts_with("reads ")) run.reads.insert(line.substr(6));
+        else if (line.starts_with("loose ")) run.loose.insert(line.substr(6));
         else if (line.starts_with("drawn ")) run.drawn = static_cast<long long>(toNumber(line.substr(6)).value_or(-1));
         else if (line.starts_with("seed ")) {
             const auto tab = line.find('\t');
@@ -193,6 +203,11 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             break;
         }
     }
+    // With many runs of a long scan these files get large.
+    in.close();
+    std::error_code ignored;
+    fs::remove(output, ignored);
+    fs::remove_all(home, ignored);
     if (c.scan) {
         std::map<std::string, Series> named;
         for (auto& [name, series] : run.values) {
@@ -237,20 +252,28 @@ void play(const Config& config, std::vector<Recording>& runs) {
     }
 
     std::atomic<std::size_t> next{0};
+    std::atomic<bool> hung{false};
     auto work = [&] {
-        for (std::size_t i; (i = next++) < runs.size();) {
+        for (std::size_t i; !stopSignal() && (i = next++) < runs.size();) {
+            if (hung) {
+                // Each of them would take as long.
+                runs[i].error = "not played, because another run did not end";
+                continue;
+            }
             try {
                 if (config.engine == Config::Godot) runGodot(config, temp.path, runs[i]);
                 else runCommand(config, runs[i]);
             } catch (const std::exception& e) {
                 runs[i].error = e.what();
             }
+            if (runs[i].hung) hung = true;
         }
     };
     std::vector<std::thread> workers;
     for (int i = 1; i < config.jobs; ++i) workers.emplace_back(work);
     work();
     for (auto& w : workers) w.join();
+    if (stopSignal()) throw std::runtime_error("stopped");
 }
 
 }  // namespace
@@ -296,6 +319,14 @@ std::vector<Recording> runOtherSeeds(const Config& config) {
 std::vector<Recording> runDealt(const Config& config, int deal) {
     std::vector<Recording> runs;
     for (const int rate : config.rates) runs.push_back(planned(rate, kDealt + deal));
+    play(config, runs);
+    return runs;
+}
+
+std::vector<Recording> runMoreSeeds(const Config& config, int count) {
+    std::vector<Recording> runs;
+    for (int k = 0; k < count; ++k)
+        for (const int rate : {config.rates.front(), config.rates.back()}) runs.push_back(planned(rate, kMoreSeeds + k));
     play(config, runs);
     return runs;
 }

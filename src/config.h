@@ -11,6 +11,9 @@
 
 namespace rsfr {
 
+// Of one run. A game that never ends would fill the memory otherwise.
+constexpr int kMostFrames = 1000000;
+
 // How far a value may be from the reference run before it counts.
 struct Allowance {
     double amount = 0;   // in the value's own unit

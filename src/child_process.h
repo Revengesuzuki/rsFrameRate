@@ -10,6 +10,15 @@
 
 namespace rsfr {
 
+// What comes after that many bytes without a line break is dropped.
+constexpr std::size_t kLongestLine = 1 << 20;
+
+// When the program is asked to stop, the games end first. They have a process group of their own, so
+// Ctrl+C doesn't reach them. On Windows the system does that.
+void stopGamesOnSignals();
+// The signal that came, or 0.
+int stopSignal();
+
 struct ProcessResult {
     bool started = false;
     bool timedOut = false;

@@ -26,6 +26,8 @@ constexpr int kMovedChanges = 2;
 constexpr int kOtherSeeds = 3;
 constexpr int kDealt = 100;
 constexpr int kDealtByPlace = kDealt + 4;
+constexpr int kHeld = kDealt + 6;
+constexpr int kMoreSeeds = 200;
 
 // Everything one run of the game printed.
 struct Recording {
@@ -33,7 +35,9 @@ struct Recording {
     // 0 and 1, or kMovedChanges, or from kOtherSeeds on a run with another random seed, or from
     // kDealt on one in which every step has random numbers of its own, the same at every rate.
     // The first two of those go by the time, the next two by the order of what draws them. From
-    // kDealtByPlace on each place in the scripts has numbers of its own, for each object.
+    // kDealtByPlace on each place in the scripts has numbers of its own, for each object. In the
+    // two from kHeld on it gives the same number again and again. From kMoreSeeds on the runs have
+    // other seeds, like those from kOtherSeeds on, but at the slowest and the fastest rate.
     int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
@@ -41,11 +45,14 @@ struct Recording {
     std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
     std::set<std::string> reads;  // values that take random numbers when they are read
+    std::set<std::string> loose;  // from kHeld on: scripts that still got random numbers from somewhere else
+    int lines = 0;  // with values
     long long drawn = -1;  // how many global random numbers were used, if that is known
     std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::vector<TimeScale> timeScales;  // what the game asked for
     std::set<std::string> missing;  // watched nodes that never came
     std::string error;  // set when the run can't be used
+    bool hung = false;  // the reason is that it did not end
 
     double lastTime() const { return frames.empty() ? 0 : frames.back().t; }
 };

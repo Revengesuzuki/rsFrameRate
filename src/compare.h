@@ -27,6 +27,16 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
                                         double magnitude = 0,
                                         const std::vector<TimeScale>& scales = {});
 
+// Where a value ended in several runs with other random numbers, at the slowest and at the fastest rate.
+struct Spread {
+    int runs = 0;  // at each of the two
+    double low[2] = {0, 0}, high[2] = {0, 0};
+};
+constexpr int kSpreadRuns = 8;
+
+// How many more of them it takes to know that for `name`. 0 when there are enough.
+int runsMissing(const std::string& name, const Config& config, const std::vector<Recording>& runs);
+
 enum class Growth {
     Unclear,
     WithRate,     // change per second is proportional to the frame rate
@@ -52,11 +62,15 @@ struct Finding {
     bool random = false;  // for NotChecked: another seed explains the difference
     bool seedsFixed = false;  // the game takes a new seed in every run, so it was judged in runs without that
     bool dealt = false;   // for Same: only when every step has the same random numbers at every rate
+    bool held = false;    // for Different: also when every place in the scripts gives the same number every time
+    bool open = false;    // more runs with other random numbers may show that the rate matters, or that it doesn't
+    std::optional<Spread> spread;  // for Different: when the two ends of it don't touch
     double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
     // For Different: the earliest departure over all rates.
     int rate = 0;
     Departure at;
+    std::vector<int> differing;  // all rates with one
     bool onlyAtStart = false;     // it stands still after the first two frames
     std::vector<double> atFirst;  // one per rate, at the moment of the departure
     std::vector<double> atEnd;

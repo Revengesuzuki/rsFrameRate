@@ -721,6 +721,112 @@ bool scaleMoved(const Recording& a, const Recording& b) {
                        [](const TimeScale& x, const TimeScale& y) { return std::abs(x.at - y.at) <= kSameMoment; });
 }
 
+std::size_t indexOf(const std::vector<int>& rates, int rate) {
+    return static_cast<std::size_t>(std::find(rates.begin(), rates.end(), rate) - rates.begin());
+}
+
+// How many physics steps fit in before a game stops itself in its first frame says
+// nothing about the game.
+bool settledAtOnce(const std::vector<Series>& byRate, const Config& config) {
+    const double start = 2.0 / config.rates.front() + kSameMoment;
+    return std::all_of(byRate.begin(), byRate.end(), [&](const Series& s) {
+        const auto from = std::find_if(s.begin(), s.end(), [&](const Sample& x) { return x.t > start; });
+        return s.front().t <= start && from != s.end() && std::all_of(from, s.end(), [&](const Sample& x) { return x.v == from->v; });
+    });
+}
+
+enum class WhenHeld { Unknown, Same, Different };
+
+// Is it still different when every place in the scripts gives the same number every time? Then it is
+// not about random numbers. That has to be so in two such games, and at one of `rates`, the ones that
+// are different anyway. No run moves changes of the scene and of the time scale here, so they have
+// to come at the same moments.
+// Then `f` is what those runs show.
+WhenHeld judgeHeld(Finding& f, const Config& config, const std::vector<Recording>& runs, std::vector<int> rates) {
+    const Allowance& allow = config.allowanceFor(f.name);
+    const std::size_t ref = indexOf(config.rates, config.reference);
+    Finding found;
+    found.name = f.name;
+    found.lastSeen = f.lastSeen;
+    std::vector<Series> first;
+    bool any = false;
+    for (const int repeat : {kHeld, kHeld + 1}) {
+        const Recording* reference = find(runs, config.reference, repeat);
+        std::vector<Series> series;
+        for (const int rate : config.rates) {
+            const Recording* run = find(runs, rate, repeat);
+            std::string why;
+            if (!run || !run->error.empty() || !ranAtRate(*run, why) || !run->loose.empty() || !run->values.contains(f.name)) return WhenHeld::Unknown;
+            const auto &here = run->sceneChanges, &there = reference->sceneChanges;
+            if (here.size() != there.size() || !sameUntil(here, there, kSameMoment)) return WhenHeld::Unknown;
+            if (!sameScales(*run, *reference) || scaleMoved(*run, *reference)) return WhenHeld::Unknown;
+            const Series& s = run->values.at(f.name);
+            series.push_back(allow.period > 0 ? unwrap(s, allow.period) : s);
+        }
+        for (const int rate : config.rates) {
+            const auto d = firstDeparture(series[indexOf(config.rates, rate)], rate, series[ref], config.reference, allow,
+                                          magnitudeOf(f.name, *reference), reference->timeScales);
+            if (!d) std::erase(rates, rate);
+            any = any || d;
+            if (d && repeat == kHeld && (found.rate == 0 || d->t < found.at.t)) {
+                found.rate = rate;
+                found.at = *d;
+            }
+        }
+        if (repeat == kHeld) first = std::move(series);
+    }
+    if (!any) return WhenHeld::Same;
+    if (rates.empty() || settledAtOnce(first, config)) return WhenHeld::Unknown;
+    found.verdict = Finding::Different;
+    found.held = true;
+    for (const Series& s : first) {
+        found.atFirst.push_back(valueAt(s, found.at.t));
+        found.atEnd.push_back(s.back().v);
+    }
+    measureGrowth(found, config, first, ref);
+    f = std::move(found);
+    return WhenHeld::Different;
+}
+
+// Where a value ended at the slowest and at the fastest rate, in the runs with a seed of their own. The
+// deals don't count, because in some of them every frame in a stretch of time gets the same numbers.
+Spread spreadOf(const std::string& name, const Config& config, const std::vector<Recording>& runs) {
+    Spread out;
+    int count[2] = {0, 0};
+    for (const int side : {0, 1})
+        for (const Recording& r : runs) {
+            if (r.rate != (side ? config.rates.back() : config.rates.front()) || !r.error.empty()) continue;
+            if (r.repeat != 0 && r.repeat < kMoreSeeds) continue;
+            const auto it = r.values.find(name);
+            if (it == r.values.end() || it->second.empty()) continue;
+            const double v = it->second.back().v;
+            out.low[side] = count[side] ? std::min(out.low[side], v) : v;
+            out.high[side] = count[side] ? std::max(out.high[side], v) : v;
+            ++count[side];
+        }
+    out.runs = std::min(count[0], count[1]);
+    return out;
+}
+
+// When the same chance is taken in every drawn frame, no two runs are alike, but the fastest rate always
+// gets more. If the rate didn't matter, eight runs would stand apart from eight others once in 6435 times.
+bool standsApart(const Spread& s, const Allowance& allow) {
+    const double gap = std::max(s.low[0] - s.high[1], s.low[1] - s.high[0]);
+    return allow.period <= 0 && s.runs >= kSpreadRuns && gap > std::max({allow.amount, 1e-6 * std::abs(s.high[0]), 1e-6 * std::abs(s.high[1]), 1e-9});
+}
+
+// Can other random numbers change the value at all?
+bool changedBySeeds(const std::string& name, const Config& config, const std::vector<Recording>& runs, const Series& ref, double magnitude) {
+    const Allowance& allow = config.allowanceFor(name);
+    return std::any_of(runs.begin(), runs.end(), [&](const Recording& r) {
+        if (r.repeat < kOtherSeeds || (r.repeat >= kHeld && r.repeat < kMoreSeeds) || r.rate != config.reference || !r.error.empty()) return false;
+        const auto it = r.values.find(name);
+        if (it == r.values.end()) return false;
+        const Series s = allow.period > 0 ? unwrap(it->second, allow.period) : it->second;
+        return firstDeparture(s, r.rate, ref, config.reference, allow, magnitude, find(runs, config.reference, 0)->timeScales).has_value();
+    });
+}
+
 // Did the game ask for the time scales that it was given? Each frame rate finds out at the
 // end of its own frame, so the moments may be one frame of each apart, and no more. Slow
 // motion that lasts for a number of drawn frames is further off.
@@ -851,8 +957,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     }
 
     const bool moved = std::any_of(series[0].begin(), series[0].end(), [](const Series& s) { return spanOf(s).size() > 0; });
-    const std::size_t ref = static_cast<std::size_t>(
-        std::find(config.rates.begin(), config.rates.end(), config.reference) - config.rates.begin());
+    const std::size_t ref = indexOf(config.rates, config.reference);
     for (std::size_t i = 0; i < config.rates.size(); ++i) {
         if (i == ref) continue;
         const int rate = config.rates[i];
@@ -869,6 +974,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
             f.moved.push_back(rate);
             continue;
         }
+        if (a) f.differing.push_back(rate);
         if (a && (f.rate == 0 || a->t < f.at.t)) {
             f.rate = rate;
             f.at = *a;
@@ -888,27 +994,31 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         same.lastSeen = f.lastSeen;
         return same;
     }
-    if (explainedBySeeds(f, config, runs, series[0], series[0][ref], magnitude)) {
-        Finding unknown;
-        unknown.name = name;
-        unknown.random = true;
-        unknown.reason = "it depends on random numbers; another seed changes it as much as another frame rate";
-        return unknown;
+    const bool asMuch = explainedBySeeds(f, config, runs, series[0], series[0][ref], magnitude);
+    if (asMuch || changedBySeeds(name, config, runs, series[0][ref], magnitude)) {
+        Finding held = f;
+        const WhenHeld whenHeld = judgeHeld(held, config, runs, f.differing);
+        if (asMuch && whenHeld == WhenHeld::Different) return held;
+        const Spread spread = spreadOf(name, config, runs);
+        if (whenHeld != WhenHeld::Different && standsApart(spread, allow)) f.spread = spread;
+        else if (asMuch || (whenHeld == WhenHeld::Same && spread.runs >= kSpreadRuns)) {
+            Finding unknown;
+            unknown.name = name;
+            unknown.random = unknown.open = true;
+            unknown.reason = asMuch ? "it depends on random numbers; another seed changes it as much as another frame rate"
+                                    : "it depends on random numbers, and nothing shows that the frame rate matters too";
+            return unknown;
+        }
+        f.open = !f.spread && whenHeld != WhenHeld::Different;
     }
-    // How many physics steps fit in before a game stops itself in its first frame says
-    // nothing about the game.
-    const double start = 2.0 / config.rates.front() + kSameMoment;
-    const auto settled = [&](const Series& s) {
-        const auto from = std::find_if(s.begin(), s.end(), [&](const Sample& x) { return x.t > start; });
-        return s.front().t <= start && from != s.end() && std::all_of(from, s.end(), [&](const Sample& x) { return x.v == from->v; });
-    };
-    f.onlyAtStart = std::all_of(series[0].begin(), series[0].end(), settled);
+    f.onlyAtStart = settledAtOnce(series[0], config);
     f.verdict = Finding::Different;
     for (const auto& s : series[0]) {
         f.atFirst.push_back(valueAt(s, f.at.t));
         f.atEnd.push_back(s.back().v);
     }
-    measureGrowth(f, config, series[0], ref);
+    // How two runs with different numbers move apart says nothing.
+    if (!f.spread) measureGrowth(f, config, series[0], ref);
     return f;
 }
 
@@ -970,6 +1080,10 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
         return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
     }
     return std::nullopt;
+}
+
+int runsMissing(const std::string& name, const Config& config, const std::vector<Recording>& runs) {
+    return std::max(0, kSpreadRuns - spreadOf(name, config, runs).runs);
 }
 
 int Report::count(Finding::Verdict v) const {
@@ -1046,11 +1160,13 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     // When x can't be trusted, a difference in y says nothing either.
     for (auto& f : report.findings) {
         const std::string vector = vectorOf(f.name);
-        if (f.verdict != Finding::Different || vector.empty()) continue;
+        if (f.verdict != Finding::Different || f.held || vector.empty()) continue;
         for (const auto& other : report.findings)
             if ((other.verdict == Finding::NotChecked || other.random) && vectorOf(other.name) == vector) {
+                if (f.spread || judgeHeld(f, config, runs, f.differing) == WhenHeld::Different) break;
                 Finding unknown;
                 unknown.name = f.name;
+                unknown.open = other.random;
                 unknown.reason = "different, but " + other.name + (other.random ? " depends on random numbers" : " could not be checked");
                 f = std::move(unknown);
                 break;
@@ -1107,7 +1223,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
         if (!report.clockedScale && report.runsDisagree())
             report.clockedScale = clockedScale(*find(runs, rate, 0), *find(runs, rate, 1));
     // More random numbers at a higher rate: some are drawn in every drawn frame.
-    if (std::any_of(report.findings.begin(), report.findings.end(), [](const Finding& f) { return f.random; })) {
+    if (std::any_of(report.findings.begin(), report.findings.end(), [](const Finding& f) { return f.random || f.held; })) {
         for (const int rate : config.rates) report.drawn.push_back(find(runs, rate, 0)->drawn);
         const auto& d = report.drawn;
         const bool rises = std::adjacent_find(d.begin(), d.end(), [](long long a, long long b) { return a >= b; }) == d.end();

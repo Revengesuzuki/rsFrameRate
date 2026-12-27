@@ -88,6 +88,8 @@ Lines randomLines(const fs::path& project) {
 
 Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
     Report report = compareRuns(config, runs);
+    // With other random numbers a game may never end, and then the next ones may not either.
+    const auto hung = [&] { return std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.hung; }); };
     if (config.engine != Config::Godot) return report;
     if (const auto rates = movedChanges(config, runs); report.count(Finding::Different) > 0 && !rates.empty()) {
         for (auto& r : runMovedChanges(config, runs, rates)) runs.push_back(std::move(r));
@@ -103,13 +105,27 @@ Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
         };
         const bool draws = std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat < 2 && r.drawn > 0; });
         if (draws || count(&Finding::random) > 0)
-            for (int deal = 0; deal < 6; ++deal) {
+            for (int deal = 0; deal < 6 && !hung(); ++deal) {
                 const auto before = count(&Finding::dealt);
                 if (deal > 0 && deal % 2 == 0 && report.count(Finding::Different) == 0 && count(&Finding::random) == before) break;
                 for (auto& r : runDealt(config, deal)) runs.push_back(std::move(r));
                 report = compareRuns(config, runs);
                 if (deal % 2 == 0 && count(&Finding::dealt) == before) ++deal;
             }
+        // Only now, because these runs cost as much as a pair of deals and only matter for what is left.
+        if (count(&Finding::open) > 0 && !hung())
+            for (const int deal : {kHeld - kDealt, kHeld - kDealt + 1}) {
+                for (auto& r : runDealt(config, deal)) runs.push_back(std::move(r));
+                if (std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat >= kHeld && (!r.error.empty() || !r.loose.empty()); })) break;
+                report = compareRuns(config, runs);
+            }
+        int missing = 0;
+        for (const Finding& f : report.findings)
+            if (f.open) missing = std::max(missing, runsMissing(f.name, config, runs));
+        if (missing > 0 && !hung()) {
+            for (auto& r : runMoreSeeds(config, missing)) runs.push_back(std::move(r));
+            report = compareRuns(config, runs);
+        }
     }
     if (report.runsDisagree() && report.newSeeds.empty() && !report.clockedScale) {
         auto lines = randomLines((config.dir / config.project).lexically_normal());
