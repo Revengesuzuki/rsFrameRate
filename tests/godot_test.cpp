@@ -365,12 +365,71 @@ static func pace() -> float:
 	return randf_range(0.5, 1.5)
 )";
 
+// Every goal is random, and "figure" goes there by a fixed part of the way in each drawn frame. That is
+// a mistake whatever the numbers are. "fair" uses the length of the frame, and so does the chance of
+// "lucky". "unlucky" has the same chance in every drawn frame, however long it is.
+constexpr const char* kGlide = R"(extends Node2D
+var goal := 0.0
+var figure := 0.0
+var fair := 0.0
+var lucky := 0
+var unlucky := 0
+var shake := 0.0
+var wait := 0.2
+var cards := range(5)
+
+func _process(delta: float) -> void:
+	if delta > 0.0: cards.shuffle()
+	shake = roll(-5.0, 5.0)
+	wait -= delta
+	if wait <= 0.0:
+		wait += 0.37
+		while true:  # with the same number every time this would never end
+			var next := roll(-100.0, 100.0)
+			if absf(next - goal) > 20.0:
+				goal = next
+				break
+	figure = lerpf(figure, goal, 0.05)
+	fair = lerpf(fair, goal, 1.0 - exp(-3.0 * delta))
+	if randf() < 4.0 * delta:
+		lucky += 1
+	if randf() < 0.05:
+		unlucky += 1
+
+static func roll(low: float, high: float) -> float:
+	return randf_range(low, high)
+)";
+
+// The same mistake with numbers that the tool can't replace.
+constexpr const char* kLoose = R"(extends Node2D
+var goal := 0.0
+var figure := 0.0
+var wait := 0.2
+
+func _process(delta: float) -> void:
+	var _shake := number(make())
+	wait -= delta
+	if wait <= 0.0:
+		wait += 0.37
+		goal = 100.0 * number(make())
+	figure = lerpf(figure, goal, 0.05)
+
+func make() -> RandomNumberGenerator:
+	var one := RandomNumberGenerator.new()
+	one.seed = randi()
+	return one
+
+func number(from) -> float:
+	return from.randf()
+)";
+
 // One generator for the shake and for the decisions.
 constexpr const char* kShaker = R"(extends Node2D
 var rng := RandomNumberGenerator.new()
 var shake := 0.0
 var wait := 0.21
 var way := 0.0
+var kind := 0
 
 func _process(delta: float) -> void:
 	shake = rng.randf_range(-5, 5)
@@ -378,6 +437,7 @@ func _process(delta: float) -> void:
 	if wait <= 0.0:
 		wait += 0.37
 		way = self.rng.randf_range(-50, 50)
+		kind += rng.rand_weighted(PackedFloat32Array([1.0, 3.0, 2.0, 5.0]))
 )";
 
 // The hive needs the scene of the bee, and the bee needs the hive. That only works when Godot
@@ -673,6 +733,10 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "getter.tscn") << oneNode("getter.gd");
     std::ofstream(dir / "chance.gd") << kChance;
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
+    std::ofstream(dir / "glide.gd") << kGlide;
+    std::ofstream(dir / "glide.tscn") << oneNode("glide.gd");
+    std::ofstream(dir / "loose.gd") << kLoose;
+    std::ofstream(dir / "loose.tscn") << oneNode("loose.gd");
     std::ofstream(dir / "bots.gd") << kBots;
     std::ofstream(dir / "bot.gd") << kBot;
     std::ofstream(dir / "hive.gd") << kHive;
@@ -842,7 +906,15 @@ int main(int argc, char** argv) {
     const bool aims = has("SAME         aim.x (random numbers dealt again)");
     run({godot, "--version"}, dir);
     CHECK(aims == !(output.starts_with("4.3") || output.starts_with("4.4")));
-    CHECK(scenario(scene + "shaker.tscn\n[watch]\nway = .:way\n") == 0);
+    // What is left with one number for each place is not about the numbers.
+    CHECK(scenario(scene + "glide.tscn\n[watch]\nfigure = .:figure\nfair = .:fair\nlucky = .:lucky\nunlucky = .:unlucky\nshake = .:shake\n") == 1);
+    CHECK(has("DIFFERENT    figure (random numbers held still)") && has("DIFFERENT    unlucky\n") && has("2 different"));
+    CHECK(has("NOT CHECKED  lucky: ") && has("8 runs with other random numbers"));
+    if (failures) std::puts(output.c_str());
+    CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
+    if (failures) std::puts(output.c_str());
+    CHECK(scenario(scene + "shaker.tscn\n[watch]\nway = .:way\nkind = .:kind\n") == 0);
+    CHECK(has("SAME         kind (seeds fixed, random numbers dealt again)"));
     CHECK(has("SAME         way (seeds fixed, random numbers dealt again)"));
     if (failures) std::puts(output.c_str());
 

@@ -124,6 +124,15 @@ void testConfig() {
     CHECK(has(configError("[run]\nengine = godot\nseconds = 1\ncommand = g {fps}\n"), "engine = command"));
     CHECK(configError("\xEF\xBB\xBF[run]\ncommand = g {fps}\n").empty());  // as Windows editors save it
 
+    CHECK(has(configError("[run]\nseconds = 1" + [] {
+        std::string s;
+        for (int i = 0; i < 200000; ++i) s += "/1";
+        return s;
+    }() + "\n"), "line 2: expected one / in a fraction"));
+    CHECK(has(configError("[run]\nseconds = 1e300/1e-300\n"), "is not a number"));
+    CHECK(has(configError("[run]\ntimeout = 1e12\n"), "at most 1000000"));
+    CHECK(has(configError("[run]\nengine = godot\nseconds = 5000\n"), "more than 1000000 frames at 240 FPS"));
+
     const std::string godot = "[run]\nengine = godot\nseconds = 1\n[input]\n";
     CHECK(configError(godot + "1/6 = press jump\n1/6 = mouse 100 0 over 1/2\n").empty());
     CHECK(has(configError(godot + "0.55 = press jump\n"), "the nearest is 3/6"));
@@ -586,6 +595,68 @@ void testRandomNumbers() {
     const auto half = compareRuns(c, vector);
     CHECK(half.exitCode() == 2 && half.count(Finding::Same) == 1);
     CHECK(has(asText(half), "NOT CHECKED  p.y: different, but p.x depends on random numbers"));
+    // With one number for each place in the scripts it is still different, in both runs of that kind.
+    const auto held = deal(deal(random, 6, 40, 50), 7, 70, 90);
+    const auto h = compareRuns(c, held);
+    CHECK(h.exitCode() == 1 && h.findings.at(0).held && h.findings.at(0).rate == 30);
+    CHECK(has(asText(h), "DIFFERENT    v (random numbers held still)") && has(asJson(h, "x"), "\"randomNumbers\":\"held still\""));
+    CHECK(h.findings.at(0).atEnd.at(0) == 80 && h.findings.at(0).atEnd.at(3) == 100);  // the numbers are from those runs
+    // Not in one of them, one is missing or broken, the other rates are the ones that differ, the scene
+    // changed at another moment, or a script got numbers from somewhere else.
+    CHECK(compareRuns(c, deal(deal(random, 6, 40, 50), 7, 90, 90)).exitCode() == 2);
+    CHECK(compareRuns(c, deal(random, 6, 40, 50)).exitCode() == 2);
+    auto spoiled = held;
+    spoiled.back().error = "crashed";
+    CHECK(compareRuns(c, spoiled).exitCode() == 2);
+    spoiled = held;
+    for (auto& run : spoiled)
+        if (run.repeat == kDealt + 6)
+            for (auto& s : run.values["v"]) s.v = s.t * (run.rate == 240 ? 40 : 50);
+    CHECK(compareRuns(c, spoiled).exitCode() == 2);
+    spoiled = held;
+    spoiled.back().sceneChanges = {0.5};
+    CHECK(compareRuns(c, spoiled).exitCode() == 2);
+    spoiled = held;
+    spoiled.back().loose = {"res://a.gd"};
+    CHECK(compareRuns(c, spoiled).exitCode() == 2);
+    // The other part of the same position may be the one that depends on the numbers.
+    auto both = held;
+    for (auto& run : both) {
+        for (const auto& s : run.values["v"]) run.values["p.x"].push_back({s.t, run.repeat >= kDealt ? 1 : s.v});
+        run.values["p.y"] = run.values["v"];
+        if (run.repeat < kDealt)
+            for (auto& s : run.values["p.y"]) s.v = s.t * (run.rate == 30 ? 130 : 110);
+        run.values.erase("v");
+    }
+    const auto side = compareRuns(c, both);
+    CHECK(side.count(Finding::Different) == 1 && has(asText(side), "DIFFERENT    p.y (random numbers held still)"));
+    // A chance in every drawn frame. The seeds explain it or not, but in eight runs the slowest and the
+    // fastest rate never come near each other.
+    const auto chance = [&](std::vector<Recording> runs, double slow, double fast, int count = 7) {
+        for (int k = 0; k < count; ++k)
+            for (const int rate : {30, 240}) {
+                Recording more = *std::find_if(runs.begin(), runs.end(), [&](const Recording& x) { return x.rate == rate; });
+                more.repeat = kMoreSeeds + k;
+                for (auto& s : more.values["v"]) s.v = s.t * ((rate == 30 ? slow : fast) + k);
+                runs.push_back(more);
+            }
+        return runs;
+    };
+    // The first run counts too, with 260 and 220 at the end.
+    const auto apart = compareRuns(c, chance(random, 130, 100));
+    CHECK(apart.exitCode() == 1 && apart.findings.at(0).spread && apart.findings.at(0).spread->runs == 8);
+    CHECK(has(asText(apart), "8 runs with other random numbers") && has(asText(apart), "between 260 and 272 at 30 FPS"));
+    CHECK(has(asJson(apart, "x"), "\"spread\":{\"runs\":8,\"rates\":[30,240],\"ended\":[[260,272],[200,220]]}"));
+    CHECK(compareRuns(c, chance(random, 130, 128)).exitCode() == 2);
+    CHECK(compareRuns(c, chance(random, 130, 100, 6)).exitCode() == 2);  // seven are too few
+    // The seeds change it a little, so it stays a finding until more is known.
+    CHECK(compareRuns(c, chance(little, 130, 128)).exitCode() == 1);
+    CHECK(compareRuns(c, deal(deal(little, 6, 50, 50), 7, 90, 90)).exitCode() == 1);
+    const auto still = deal(deal(little, 6, 50, 50), 7, 90, 90);
+    CHECK(compareRuns(c, chance(still, 130, 128)).exitCode() == 2);
+    CHECK(compareRuns(c, chance(still, 130, 100)).exitCode() == 1);
+    CHECK(compareRuns(c, chance(deal(deal(little, 6, 40, 50), 7, 70, 90), 130, 128)).exitCode() == 1);
+    CHECK(compareRuns(c, chance(deal(deal(fixed, 6, 50, 50), 7, 90, 90), 130, 128)).exitCode() == 1);
     // How many numbers the game took is only told when it is more at higher rates.
     auto drawn = random;
     for (auto& run : drawn) run.drawn = 10 + run.rate;

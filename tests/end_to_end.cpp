@@ -2,12 +2,18 @@
 //
 // Runs the real program on the example game. Started again by itself with
 // --fake, it plays a game that misbehaves.
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
+
+#ifndef _WIN32
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #include "check.h"
 #include "child_process.h"
@@ -20,6 +26,17 @@ int fake(const std::string& how, int fps) {
     if (how == "crash") {
         std::puts("assertion failed: player != null");
         return 9;
+    }
+#ifndef _WIN32
+    if (how == "hang") std::ofstream("hangs.txt") << getpid();
+#endif
+    if (how == "endless")  // one line that never ends
+        for (const std::string part(1 << 16, 'x');;) std::fputs(part.c_str(), stdout);
+    if (how == "flood")
+        for (int n = 1;; ++n) std::printf("rsfr t=%.6f frame=%d v=%d\n", double(n) / fps, n, n);
+    if (how == "long") {
+        std::printf("%s\nrsfr t=1 frame=1\n", std::string(5 << 20, 'x').c_str());
+        return 0;
     }
     if (how == "hang") std::this_thread::sleep_for(std::chrono::seconds(60));
     if (how == "cut") {
@@ -97,6 +114,52 @@ int main(int argc, char** argv) {
 
     o = run("timeout = 0.5\ncommand = " + self + " --fake hang {fps}");
     CHECK(o.code == 2 && has(o, "still running after 0.5 s"));
+
+    // When one run hangs, the others don't get to do the same.
+    auto start = std::chrono::steady_clock::now();
+    o = run("timeout = 2\ncommand = " + self + " --fake hang {fps}");
+    CHECK(o.code == 2 && has(o, "30 FPS: still running after 2 s") && has(o, "60 FPS: not played, because another run did not end"));
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(6));
+
+    // A game that never stops printing must not fill the memory.
+    o = run("timeout = 3\ncommand = " + self + " --fake endless {fps}");
+    CHECK(o.code == 2 && has(o, "still running after 3 s"));
+    o = run("timeout = 20\ncommand = " + self + " --fake flood {fps}");
+    CHECK(o.code == 2 && has(o, "still running after 20 s, and more than 1000000 lines"));
+    std::size_t longest = 0, count = 0;
+    std::string last;
+    rsfr::runProcess({fs::absolute(argv[0]).string(), "--fake", "long", "30"}, dir, {}, 60, [&](std::string_view l) {
+        longest = std::max(longest, l.size());
+        ++count;
+        last = l;
+    });
+    CHECK(count == 2 && longest == rsfr::kLongestLine && last == "rsfr t=1 frame=1");
+
+    const auto direct = [&](const std::string& file) {
+        Outcome d;
+        d.code = rsfr::runProcess({tool, file}, dir, {}, 60, [&](std::string_view l) { d.text += std::string(l) + "\n"; }).exitCode;
+        return d;
+    };
+    fs::create_directories(dir / "folder");
+    o = direct("folder");
+    CHECK(o.code == 2 && has(o, "that is a folder"));
+    o = direct("nothing.rsfr");
+    CHECK(o.code == 2 && has(o, "can't open the file"));
+
+#ifndef _WIN32
+    // The game has to end together with the tool, and nothing stays in the temporary folder.
+    std::ofstream(dir / "test.rsfr") << "[run]\njobs = 2\ncommand = " + self + " --fake hang {fps}\n";
+    fs::remove(dir / "hangs.txt");
+    o = Outcome{};
+    rsfr::runProcess({"/bin/sh", "-c", "\"" + tool + "\" test.rsfr & sleep 1; kill -TERM $!; wait $!; echo code $?"}, dir,
+                     {{"TMPDIR", dir.string()}}, 20, [&](std::string_view l) { o.text += std::string(l) + "\n"; });
+    CHECK(has(o, "code 143"));
+    int game = 0;
+    std::ifstream(dir / "hangs.txt") >> game;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(game > 0 && kill(game, 0) != 0);
+    for (const auto& e : fs::directory_iterator(dir)) CHECK(!e.path().filename().string().starts_with("rsframerate-"));
+#endif
 
     o = run("command = " + self + " --fake ignores-rate {fps}");
     CHECK(o.code == 2 && has(o, "asked for 144 FPS but the game ran at 60.0"));
