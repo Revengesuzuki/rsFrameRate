@@ -163,7 +163,7 @@ All of these go under `[run]`, and all but the first have a default.
 | `command` | The game and its options. Quotes group words. |
 | `rates = 30 60 144 240` | The frame rates to play at, two or more. |
 | `reference = 60` | The one the others are compared with. Without 60 in `rates` it is the lowest. |
-| `timeout = 120` | Seconds of real time until a run is stopped. |
+| `timeout = 120` | Seconds of real time until a run is stopped. The others are not played then. |
 | `jobs = 1` | Runs at the same time. |
 
 With `engine = godot` there is no `command`, and `seconds` has no default:
@@ -341,12 +341,16 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
 - Another frame rate can change the order in which a game draws its random numbers, and
   then an enemy gets another speed. A camera shake that draws some in every drawn frame is
   enough, unless it has a generator of its own. When a Godot value differs, the tool therefore plays
-  the scenario with three other seeds, and up to six times at every rate with random numbers of its own for
-  each step or for each place in the scripts, the same ones at every rate. If nothing is left of the difference in the second case,
-  the value is `SAME (random numbers dealt again)`. If the seeds change it about as much, it is
-  `NOT CHECKED`. Something that waits and is only over in another step can get other numbers even then, for example
-  when a static function draws them for several objects. A chance that is taken in every drawn frame and never
-  comes in those runs would be missed.
+  the scenario more often, up to 60 times instead of 8 with the default rates:
+  - with other seeds, to see whether they change the value as much as the rate does;
+  - with the same random numbers for each step, or for each place in the scripts, at every rate. If
+    nothing is left of the difference, the value is `SAME (random numbers dealt again)`;
+  - with one number for each place that comes again and again. If the rates still differ, the value is
+    `DIFFERENT (random numbers held still)`;
+  - with eight seeds at the slowest and the fastest rate. If the value always ends higher at one of them, it is
+    `DIFFERENT`. That is how a chance in every drawn frame shows, such as `if randf() < 0.01`.
+
+  When none of this gives an answer, the value is `NOT CHECKED`. Rare things may not happen at all in these runs.
 
 ## License
 

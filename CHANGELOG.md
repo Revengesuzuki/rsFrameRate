@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- A value that changes with the frame rate and with another seed can be `DIFFERENT` now. The tool plays two more games in which every
+  line of the scripts that draws a random number gives the same one again and again. If the rates still differ, the
+  answer has the note `(random numbers held still)`. Before, it was `NOT CHECKED`.
+- A chance in every drawn frame, such as `if randf() < 0.01`, is found by playing the slowest and the fastest rate with eight seeds each. The
+  report says between which numbers the value ended. The JSON report has `spread`.
+- The same runs take a `DIFFERENT` back when only the random numbers were behind it, for example with a rare chance that uses delta time rightly.
+- `rand_weighted()`, and `shuffle()` behind an `if` on the same line, get numbers of their own too when the numbers are dealt again.
+- When a run doesn't end within `timeout`, the others are not played. Before, a game that hangs took eight times as long.
+- Ctrl+C and `kill` end the games too and remove the temporary files. Before, the games went on in the background on Linux and macOS.
+- A game that prints without end no longer fills the memory: a line is cut after 1 MB, and a run holds no more than 1000000 lines with values.
+- A folder in place of a scenario file, a fraction with many slashes and numbers that are too large get a message of their own.
+
 ## 0.2.11 - 27 December 2026
 
 - A third way to deal random numbers again, for bots that decide in drawn frames: every place in the scripts that draws one
