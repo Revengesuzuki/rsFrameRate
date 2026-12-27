@@ -86,8 +86,17 @@ Lines randomLines(const fs::path& project) {
     return out;
 }
 
-Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
-    Report report = compareRuns(config, runs);
+Report judgeRuns(const Config& all, std::vector<Recording>& runs) {
+    Report report = compareRuns(all, runs);
+    // From here on only the values with a difference matter, and the other parts of their vectors.
+    Config config = all;
+    for (const Finding& f : report.findings)
+        if (f.verdict == Finding::Different || (f.verdict == Finding::NotChecked && !f.runsDisagree)) {
+            config.keep.insert(f.name);
+            const auto dot = f.name.size() < 2 ? 0 : f.name.size() - 2;
+            if (f.name.substr(dot) == ".x" || f.name.substr(dot) == ".y" || f.name.substr(dot) == ".z")
+                for (const char* part : {".x", ".y", ".z"}) config.keep.insert(f.name.substr(0, dot) + part);
+        }
     // With other random numbers a game may never end, and then the next ones may not either.
     const auto hung = [&] { return std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.hung; }); };
     if (config.engine != Config::Godot) return report;
@@ -113,7 +122,7 @@ Report judgeRuns(const Config& config, std::vector<Recording>& runs) {
                 if (deal % 2 == 0 && count(&Finding::dealt) == before) ++deal;
             }
         // Only now, because these runs cost as much as a pair of deals and only matter for what is left.
-        if (count(&Finding::open) > 0 && !hung())
+        if (count(&Finding::open) + count(&Finding::dealt) > 0 && !hung())
             for (const int deal : {kHeld - kDealt, kHeld - kDealt + 1}) {
                 for (auto& r : runDealt(config, deal)) runs.push_back(std::move(r));
                 if (std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat >= kHeld && (!r.error.empty() || !r.loose.empty()); })) break;

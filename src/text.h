@@ -41,6 +41,18 @@ inline std::optional<double> toNumber(std::string_view s) {
     return v;
 }
 
+// The ways in which printf and Godot write what is no finite number, such as -inf, nan(ind) or 1e999.
+inline bool isNotFinite(std::string_view s) {
+    if (!s.empty() && (s.front() == '-' || s.front() == '+')) s.remove_prefix(1);
+    std::string low;
+    for (const char c : s) low += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    if (low == "inf" || low == "infinity" || low == "nan" || low.starts_with("nan(")) return true;
+    if (low.empty() || low.find_first_not_of("0123456789+-.e") != std::string::npos) return false;
+    char* end = nullptr;
+    const double v = std::strtod(low.c_str(), &end);
+    return end == low.c_str() + low.size() && !std::isfinite(v);
+}
+
 // Short form for messages.
 inline std::string word(double v) {
     char buf[64];

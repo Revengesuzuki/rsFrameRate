@@ -735,7 +735,7 @@ bool settledAtOnce(const std::vector<Series>& byRate, const Config& config) {
     });
 }
 
-enum class WhenHeld { Unknown, Same, Different };
+enum class WhenHeld { Unknown, Same, Mixed, Different };
 
 // Is it still different when every place in the scripts gives the same number every time? Then it is
 // not about random numbers. That has to be so in two such games, and at one of `rates`, the ones that
@@ -776,7 +776,7 @@ WhenHeld judgeHeld(Finding& f, const Config& config, const std::vector<Recording
         if (repeat == kHeld) first = std::move(series);
     }
     if (!any) return WhenHeld::Same;
-    if (rates.empty() || settledAtOnce(first, config)) return WhenHeld::Unknown;
+    if (rates.empty() || settledAtOnce(first, config)) return WhenHeld::Mixed;
     found.verdict = Finding::Different;
     found.held = true;
     for (const Series& s : first) {
@@ -810,9 +810,9 @@ Spread spreadOf(const std::string& name, const Config& config, const std::vector
 
 // When the same chance is taken in every drawn frame, no two runs are alike, but the fastest rate always
 // gets more. If the rate didn't matter, eight runs would stand apart from eight others once in 6435 times.
-bool standsApart(const Spread& s, const Allowance& allow) {
+bool standsApart(const Spread& s, const Allowance& allow, double range) {
     const double gap = std::max(s.low[0] - s.high[1], s.low[1] - s.high[0]);
-    return allow.period <= 0 && s.runs >= kSpreadRuns && gap > std::max({allow.amount, 1e-6 * std::abs(s.high[0]), 1e-6 * std::abs(s.high[1]), 1e-9});
+    return allow.period <= 0 && s.runs >= kSpreadRuns && gap > std::max({allow.amount, allow.percent / 100 * range, 1e-6 * std::abs(s.high[0]), 1e-6 * std::abs(s.high[1]), 1e-9});
 }
 
 // Can other random numbers change the value at all?
@@ -915,6 +915,13 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     const auto& scales = find(runs, config.reference, 0)->timeScales;
 
     for (const int rate : config.rates)
+        for (const int k : {0, 1})
+            if (const auto& broken = find(runs, rate, k)->notFinite; broken.contains(name)) {
+                f.reason = "not a finite number at " + std::to_string(rate) + " FPS from " + word(broken.at(name)) + " s on";
+                return f;
+            }
+
+    for (const int rate : config.rates)
         if (find(runs, rate, 0)->values.contains(name) != find(runs, rate, 1)->values.contains(name)) {
             f.reason = "only one of two runs at " + std::to_string(rate) + " FPS reported it";
             f.runsDisagree = true;
@@ -987,6 +994,17 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
     }
     f.moved.clear();
     if (explainedByOrder(name, config, runs, until)) {
+        // Two deals may agree by luck, when both miss what the rate changes.
+        Finding held = f;
+        const WhenHeld whenHeld = judgeHeld(held, config, runs, f.differing);
+        if (whenHeld == WhenHeld::Different) return held;
+        if (whenHeld == WhenHeld::Mixed) {
+            Finding unknown;
+            unknown.name = name;
+            unknown.random = unknown.open = true;
+            unknown.reason = "it depends on random numbers, and with some of them on the frame rate too";
+            return unknown;
+        }
         Finding same;
         same.name = name;
         same.verdict = Finding::Same;
@@ -1000,7 +1018,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         const WhenHeld whenHeld = judgeHeld(held, config, runs, f.differing);
         if (asMuch && whenHeld == WhenHeld::Different) return held;
         const Spread spread = spreadOf(name, config, runs);
-        if (whenHeld != WhenHeld::Different && standsApart(spread, allow)) f.spread = spread;
+        if (whenHeld != WhenHeld::Different && standsApart(spread, allow, spanOf(series[0][ref]).size())) f.spread = spread;
         else if (asMuch || (whenHeld == WhenHeld::Same && spread.runs >= kSpreadRuns)) {
             Finding unknown;
             unknown.name = name;
@@ -1154,6 +1172,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     for (const auto& run : runs) {
         if (run.repeat > 1) continue;
         for (const auto& [name, s] : run.values) names.insert(name);
+        for (const auto& [name, t] : run.notFinite) names.insert(name);
         until = std::min(until, run.lastTime());
     }
     for (const auto& name : names) report.findings.push_back(check(name, config, runs, until));

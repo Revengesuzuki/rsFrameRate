@@ -65,7 +65,7 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
         const auto range = [](double low, double high) { return low == high ? "at " + word(low) : "between " + word(low) + " and " + word(high); };
         out += "    In " + std::to_string(s.runs) + " runs with other random numbers it ended " + range(s.low[0], s.high[0]) + " at " +
                std::to_string(r.rates.front()) + " FPS and\n    " + range(s.low[1], s.high[1]) + " at " + std::to_string(r.rates.back()) +
-               " FPS. That is what a chance looks like that is\n    taken in every drawn frame, however long a frame is.\n";
+               " FPS.\n    So the rate matters whatever the numbers are. A chance that is taken in every drawn\n    frame looks like that, however long a frame is.\n";
     }
     if (f.growth == Growth::Waits) {
         out += row("s for a step", words(f.changes));

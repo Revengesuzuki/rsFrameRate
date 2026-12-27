@@ -41,6 +41,7 @@ struct Recording {
     int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
+    std::map<std::string, double> notFinite;  // values that became infinite or no number, and when
     Series frames;      // the frame counter, used to prove the rate
     std::map<std::string, std::string> scanned;  // node path:property, and its group
     std::map<std::string, std::string> seeds;  // random generators, and what they started with

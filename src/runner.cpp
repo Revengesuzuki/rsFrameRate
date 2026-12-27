@@ -172,7 +172,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
 
     run.hung = r.timedOut;
     bool done = false;
-    std::string error;
+    std::string error, broken;
     std::map<std::string, std::string> paths;  // the short names a scan uses
     std::ifstream in(output, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
@@ -199,7 +199,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
             run.seeds[line.substr(5, tab - 5)] = line.substr(tab + 1);
         }
         else if (std::string bad; !readLine(line, run, bad)) {
-            error = bad;
+            broken = bad;
             break;
         }
     }
@@ -217,11 +217,13 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         }
         run.values = std::move(named);
     }
-    if (error.empty()) error = outcome(r, program, c.timeout);
-    else {
-        run.error = error;
-        return;
-    }
+    if (!c.keep.empty()) std::erase_if(run.values, [&](const auto& v) { return !c.keep.contains(v.first); });
+    for (auto& [name, series] : run.values) series.shrink_to_fit();
+    if (!error.empty()) return void(run.error = error);
+    // A crash while Godot quits is the game's own matter, everything was written before that. After any
+    // other one the file may be cut in the middle of a line.
+    if (!done || r.timedOut) error = outcome(r, program, c.timeout);
+    if (error.empty() && !broken.empty()) return void(run.error = broken);
     if (error.empty() && !done) error = "the game quit before the scenario was over";
     if (!error.empty() && r.started) error += tail.text();
     run.error = error;

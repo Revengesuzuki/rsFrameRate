@@ -97,7 +97,8 @@ class Dealer extends RefCounted:
 		if Engine.has_method("capture_script_backtraces"):  # since Godot 4.5
 			for trace in Engine.call("capture_script_backtraces"):
 				for i in trace.get_frame_count():
-					if trace.get_frame_file(i) != get_script().resource_path.get_slice("::", 0):
+					# Not those of the tool. Their folder has another name every time.
+					if trace.get_frame_file(i).begins_with("res://"):
 						place += " %s:%d" % [trace.get_frame_file(i), trace.get_frame_line(i)]
 		var key := [object.get_instance_id() if object != null else 0, place]
 		if held:
@@ -505,6 +506,8 @@ class Probe extends Node:
 	func text_of(name: String, v) -> String:
 		match typeof(v):
 			TYPE_BOOL, TYPE_INT, TYPE_FLOAT:
+				if v is float and not is_finite(v):
+					return " %s=%s" % [name, "nan" if is_nan(v) else "inf"]
 				return " %s=%s" % [name, JSON.stringify(v, "", false, true)]
 			TYPE_VECTOR2, TYPE_VECTOR2I:
 				return text_of(name + ".x", v.x) + text_of(name + ".y", v.y)

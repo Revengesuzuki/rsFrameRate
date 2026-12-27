@@ -30,6 +30,7 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
 
     std::optional<double> t, frame;
     std::vector<std::pair<std::string, double>> found;
+    std::vector<std::string> broken;
     for (const auto& word : words) {
         const auto eq = word.rfind('=');
         if (eq == std::string::npos || eq == 0) {
@@ -42,8 +43,11 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
         if (text == "true") v = 1;
         else if (text == "false") v = 0;
         else if (const auto n = toNumber(text)) v = *n;
-        else {
-            error = "'" + text + "' is not a finite number (" + name + ")";
+        else if (isNotFinite(text) && name != "t" && name != "frame") {
+            broken.push_back(name);
+            continue;
+        } else {
+            error = "'" + text + "' is not a " + (isNotFinite(text) ? "finite " : "") + "number (" + name + ")";
             return false;
         }
         if (name == "t") t = v;
@@ -72,6 +76,7 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
     if (frame && !add(into.frames, *frame)) return false;
     for (const auto& [name, v] : found)
         if (!add(into.values[name], v)) return false;
+    for (const auto& name : broken) into.notFinite.try_emplace(name, *t);
     return true;
 }
 

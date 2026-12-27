@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -52,6 +53,7 @@ struct Config {
     std::vector<InputEvent> input;
     bool scan = false;  // record everything instead of [watch]
     bool fixSeeds = false;  // new seeds in the game's scripts are the same in every run
+    std::set<std::string> keep;  // when not empty, a run only holds these values. A scan has thousands
 
     std::map<std::string, Allowance> allow;  // "*" replaces the default
 
