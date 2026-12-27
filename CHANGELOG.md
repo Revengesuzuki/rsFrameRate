@@ -3,7 +3,7 @@
 ## Not released yet
 
 - A third way to deal random numbers again, for bots that decide in drawn frames: every place in the scripts that draws one
-  gets numbers of its own, for each object. It also covers generators that a script makes itself. The scripts are only
+  gets numbers of its own, for each object and from Godot 4.5 on for each caller. It also covers generators that a script makes itself. The scripts are only
   changed in memory.
 - The packages have the pictures of the readme.
 
