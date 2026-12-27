@@ -62,6 +62,8 @@ struct Finding {
     bool random = false;  // for NotChecked: another seed explains the difference
     bool seedsFixed = false;  // the game takes a new seed in every run, so it was judged in runs without that
     bool dealt = false;   // for Same: only when every step has the same random numbers at every rate
+    int deal = 0;         // then: the first of the two deals that show it
+    int doubtful = 0;     // and the rate that was different before
     bool held = false;    // for Different: also when every place in the scripts gives the same number every time
     bool open = false;    // more runs with other random numbers may show that the rate matters, or that it doesn't
     std::optional<Spread> spread;  // for Different: when the two ends of it don't touch

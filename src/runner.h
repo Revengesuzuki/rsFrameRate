@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <set>
+#include <utility>
 #include <vector>
 
 #include "config.h"
@@ -24,6 +26,10 @@ std::vector<Recording> runOtherSeeds(const Config& config);
 // matter how many were drawn before. `deal` is 0 or higher, and each one gives other numbers.
 // See Recording::repeat for the kinds.
 std::vector<Recording> runDealt(const Config& config, int deal);
+
+// More deals with other numbers. Each of `deals` is one of the first kDealWays and a rate, which plays next to
+// the reference rate. `again` is 0 or higher.
+std::vector<Recording> runMoreDeals(const Config& config, int again, const std::set<std::pair<int, int>>& deals);
 
 // `count` more runs with other seeds at the slowest and at the fastest rate.
 std::vector<Recording> runMoreSeeds(const Config& config, int count);

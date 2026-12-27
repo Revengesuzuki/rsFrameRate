@@ -97,13 +97,19 @@ void runCommand(const Config& c, Recording& run) {
 }
 
 long long seedOf(const Config& c, const Recording& run) {
-    if (run.repeat >= kMoreSeeds) return c.seed + 4 + run.repeat - kMoreSeeds;
+    if (run.repeat >= kMoreSeeds && run.repeat < kMoreDeals) return c.seed + 4 + run.repeat - kMoreSeeds;
     return c.seed + (run.repeat < kOtherSeeds || run.repeat >= kDealt ? 0 : 1 + run.repeat - kOtherSeeds);
 }
 
 // 0 when the random numbers are not dealt.
 int dealOf(const Recording& run) {
+    if (run.repeat >= kMoreDeals) return (run.repeat - kMoreDeals) % kDealWays + 1;
     return run.repeat < kDealt || run.repeat >= kMoreSeeds ? 0 : run.repeat - kDealt + 1;
+}
+
+// Makes other numbers for the same kind of deal: the seed of the scenario, and how often it was dealt before.
+std::string extraOf(const Config& c, const Recording& run) {
+    return std::to_string(c.seed) + " " + std::to_string(run.repeat >= kMoreDeals ? (run.repeat - kMoreDeals) / kDealWays + 1 : 0);
 }
 
 std::string probeSettings(const Config& c, const Recording& run) {
@@ -114,7 +120,7 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"scales\":[";
     for (std::size_t i = 0; i < run.timeScales.size(); ++i)
         s += std::string(i ? "," : "") + "[" + exact(run.timeScales[i].at) + "," + exact(run.timeScales[i].scale) + "]";
-    s += "],\"deal\":" + std::to_string(dealOf(run)) +
+    s += "],\"deal\":" + std::to_string(dealOf(run)) + ",\"extra\":" + jsonString(extraOf(c, run)) +
          ",\"slowest\":" + std::to_string(c.rates.front()) + ",\"like\":" + std::to_string(run.like) + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
@@ -164,6 +170,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         command.push_back((temp / "scripts.gd").string());
         command.push_back(c.fixSeeds ? "seeds" : "no seeds");
         command.push_back(std::to_string(places));
+        command.push_back(extraOf(c, run));
     }
 
     Tail tail;
@@ -321,6 +328,15 @@ std::vector<Recording> runOtherSeeds(const Config& config) {
 std::vector<Recording> runDealt(const Config& config, int deal) {
     std::vector<Recording> runs;
     for (const int rate : config.rates) runs.push_back(planned(rate, kDealt + deal));
+    play(config, runs);
+    return runs;
+}
+
+std::vector<Recording> runMoreDeals(const Config& config, int again, const std::set<std::pair<int, int>>& deals) {
+    std::set<std::pair<int, int>> all;
+    for (const auto& [deal, rate] : deals) all.insert({{deal, rate}, {deal, config.reference}});
+    std::vector<Recording> runs;
+    for (const auto& [deal, rate] : all) runs.push_back(planned(rate, kMoreDeals + again * kDealWays + deal));
     play(config, runs);
     return runs;
 }

@@ -54,6 +54,7 @@ inline constexpr const char* kGodotScripts = R"gd(extends Node
 # Holds the random numbers of each place and object.
 class Dealer extends RefCounted:
 	var deal := 0
+	var extra := ""  # makes other numbers for the same kind of deal
 	var names := {}
 	var known := {}  # how many objects had the same place in the tree
 	var numbers := {}
@@ -105,7 +106,7 @@ class Dealer extends RefCounted:
 			return still(object, place, key)
 		if not numbers.has(key):
 			var own := RandomNumberGenerator.new()
-			own.seed = hash([deal, name_of(object), place]) * 0x9E3779B97F4A7C1
+			own.seed = hash([deal, extra, name_of(object), place]) * 0x9E3779B97F4A7C1
 			numbers[key] = own
 		return numbers[key]
 
@@ -116,7 +117,7 @@ class Dealer extends RefCounted:
 		var times: int = last[1] + 1 if last[0] == part else 0
 		taken[key] = [part, times]
 		var own := RandomNumberGenerator.new()
-		var from := hash([deal, name_of(object), place, times if counted or times >= 50 else 0])
+		var from := hash([deal, extra, name_of(object), place, times if counted or times >= 50 else 0])
 		# From the middle, or a chance that fits the length of a frame would come true at slow rates only.
 		for i in 1000:
 			var number := hash([from, i]) * 0x9E3779B97F4A7C1
@@ -180,6 +181,7 @@ func _init() -> void:
 	if deal > 0:
 		var dealer := Dealer.new()
 		dealer.deal = deal
+		dealer.extra = args[7]
 		Engine.set_meta("rsframerate", dealer)
 	var draw := RegEx.create_from_string("(?<![\\w.$%%])(?<!func )((?:\\w+\\.)*(?:%s)\\.)?" % ("|".join(own.keys()) if not own.is_empty() else "-") +
 		"(randf|randi|randf_range|randi_range|randfn|rand_weighted)\\s*\\(" +
@@ -369,7 +371,7 @@ class Probe extends Node:
 	func deal(part: String, number: int) -> void:
 		if cfg.deal > 0:
 			# Seeds that are close to each other give similar first numbers.
-			seed(hash([int(cfg.deal), part, number]) * 0x9E3779B97F4A7C1)
+			seed(hash([int(cfg.deal), cfg.extra, part, number]) * 0x9E3779B97F4A7C1)
 		if dealer != null:
 			dealer.part += 1
 			dealer.counted = not part in ["frame", "late", "read"]

@@ -15,6 +15,9 @@ namespace fs = std::filesystem;
 namespace rsfr {
 namespace {
 
+// When the frame rate matters with one deal in three, all of them and the two before agree in 4% of the games.
+constexpr int kDealsAgain = 6;
+
 struct Lines {
     std::vector<std::string> generators, clocks;
 };
@@ -128,6 +131,15 @@ Report judgeRuns(const Config& all, std::vector<Recording>& runs) {
                 if (std::any_of(runs.begin(), runs.end(), [](const Recording& r) { return r.repeat >= kHeld && (!r.error.empty() || !r.loose.empty()); })) break;
                 report = compareRuns(config, runs);
             }
+        // Two deals may agree by luck. Two rates are enough to look for numbers with which they don't.
+        for (int again = 0; again < kDealsAgain && !hung(); ++again) {
+            std::set<std::pair<int, int>> deals;
+            for (const Finding& f : report.findings)
+                if (f.dealt) deals.insert({f.deal, f.doubtful});
+            if (deals.empty()) break;
+            for (auto& r : runMoreDeals(config, again, deals)) runs.push_back(std::move(r));
+            report = compareRuns(config, runs);
+        }
         int missing = 0;
         for (const Finding& f : report.findings)
             if (f.open) missing = std::max(missing, runsMissing(f.name, config, runs));
