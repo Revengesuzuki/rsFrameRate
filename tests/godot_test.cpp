@@ -400,6 +400,24 @@ static func roll(low: float, high: float) -> float:
 	return randf_range(low, high)
 )";
 
+// "slip" only has a mistake when a random number is small. "walk" goes to a random place as it should.
+constexpr const char* kSlip = R"(extends Node2D
+var slip := 0.0
+var walk := 0.0
+var goal := 0.0
+var bad := false
+
+func _physics_process(_delta: float) -> void:
+	if Engine.get_physics_frames() == 40:
+		bad = randf() < 0.3
+		goal = randf_range(20.0, 60.0)
+
+func _process(delta: float) -> void:
+	rotation = randf()
+	slip += 1.0 if bad else 60.0 * delta
+	walk = move_toward(walk, goal, 50.0 * delta)
+)";
+
 // The same mistake with numbers that the tool can't replace.
 constexpr const char* kLoose = R"(extends Node2D
 var goal := 0.0
@@ -774,6 +792,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "getter.tscn") << oneNode("getter.gd");
     std::ofstream(dir / "chance.gd") << kChance;
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
+    std::ofstream(dir / "slip.gd") << kSlip;
+    std::ofstream(dir / "slip.tscn") << oneNode("slip.gd");
     std::ofstream(dir / "glide.gd") << kGlide;
     std::ofstream(dir / "glide.tscn") << oneNode("glide.gd");
     std::ofstream(dir / "loose.gd") << kLoose;
@@ -957,6 +977,11 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "glide.tscn\n[watch]\nfigure = .:figure\nfair = .:fair\nlucky = .:lucky\nunlucky = .:unlucky\nshake = .:shake\n") == 1);
     CHECK(has("DIFFERENT    figure (random numbers held still)") && has("DIFFERENT    unlucky\n") && has("2 different"));
     CHECK(has("NOT CHECKED  lucky: ") && has("8 runs with other random numbers"));
+    if (failures) std::puts(output.c_str());
+    // Two deals agree by luck, and more of them don't.
+    CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
+    CHECK(has("NOT CHECKED  slip: it depends on random numbers, and with some of them on the frame rate too"));
+    CHECK(has("SAME         walk (random numbers dealt again)"));
     if (failures) std::puts(output.c_str());
     CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
     if (failures) std::puts(output.c_str());

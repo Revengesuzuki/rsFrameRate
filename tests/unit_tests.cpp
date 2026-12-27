@@ -622,6 +622,24 @@ void testRandomNumbers() {
     // When only one of the two differs, that is enough to doubt the deals.
     CHECK(compareRuns(c, deal(deal(deal(deal(enemy, 6, 40, 50), 7, 90, 90), 0, 90, 90), 1, 70, 70)).exitCode() == 2);
     CHECK(compareRuns(c, deal(deal(deal(deal(enemy, 6, 50, 50), 7, 90, 90), 0, 90, 90), 1, 70, 70)).exitCode() == 0);
+    // More deals of the same way look for numbers that make a difference. They only have the reference rate and
+    // one that was different. One of another way says nothing.
+    const auto again = [&](std::vector<Recording> runs, int number, double slow, double speed) {
+        for (auto& run : deal({}, 0, slow, speed)) {
+            if (run.rate != 30 && run.rate != 60) continue;
+            run.repeat = kMoreDeals + number;
+            runs.push_back(run);
+        }
+        return runs;
+    };
+    const auto twice = deal(deal(enemy, 0, 90, 90), 1, 70, 70);
+    CHECK(compareRuns(c, again(twice, 0, 60, 60)).exitCode() == 0);
+    const auto lucky = compareRuns(c, again(again(twice, 0, 60, 60), kDealWays, 50, 60));
+    CHECK(lucky.exitCode() == 2 && has(lucky.findings.at(0).reason, "with some of them on the frame rate too"));
+    CHECK(compareRuns(c, again(twice, 2, 50, 60)).exitCode() == 0);
+    auto without = again(twice, 0, 60, 60);
+    without.back().error = "crashed";
+    CHECK(compareRuns(c, without).exitCode() == 0);
     // Not in one of them, one is missing or broken, the other rates are the ones that differ, the scene
     // changed at another moment, or a script got numbers from somewhere else.
     CHECK(compareRuns(c, deal(deal(random, 6, 40, 50), 7, 90, 90)).exitCode() == 2);
