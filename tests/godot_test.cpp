@@ -418,6 +418,13 @@ func _process(delta: float) -> void:
 	walk = move_toward(walk, goal, 50.0 * delta)
 )";
 
+// A chance in every drawn frame that only makes nodes. No variable counts them.
+constexpr const char* kCrowd = R"(extends Node2D
+func _process(_delta: float) -> void:
+	if randf() < 0.1:
+		$Crowd.add_child(Node2D.new())
+)";
+
 // The same mistake with numbers that the tool can't replace.
 constexpr const char* kLoose = R"(extends Node2D
 var goal := 0.0
@@ -794,6 +801,14 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "slip.gd") << kSlip;
     std::ofstream(dir / "slip.tscn") << oneNode("slip.gd");
+    std::ofstream(dir / "crowd.gd") << kCrowd;
+    std::ofstream(dir / "count.gd") << "extends Node2D\nvar child_count := 7\n";
+    std::ofstream(dir / "crowd.tscn") << "[gd_scene load_steps=3 format=3]\n"
+                                         "[ext_resource type=\"Script\" path=\"res://crowd.gd\" id=\"1\"]\n"
+                                         "[ext_resource type=\"Script\" path=\"res://count.gd\" id=\"2\"]\n"
+                                         "[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n"
+                                         "[node name=\"Crowd\" type=\"Node2D\" parent=\".\"]\n"
+                                         "[node name=\"Own\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"2\")\n";
     std::ofstream(dir / "glide.gd") << kGlide;
     std::ofstream(dir / "glide.tscn") << oneNode("glide.gd");
     std::ofstream(dir / "loose.gd") << kLoose;
@@ -977,6 +992,14 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "glide.tscn\n[watch]\nfigure = .:figure\nfair = .:fair\nlucky = .:lucky\nunlucky = .:unlucky\nshake = .:shake\n") == 1);
     CHECK(has("DIFFERENT    figure (random numbers held still)") && has("DIFFERENT    unlucky\n") && has("2 different"));
     CHECK(has("NOT CHECKED  lucky: ") && has("8 runs with other random numbers"));
+    if (failures) std::puts(output.c_str());
+    // The number of nodes in a node can be watched, unless a script has a variable of that name.
+    CHECK(scenario(scene + "crowd.tscn\n[watch]\ncrowd = Crowd:child_count\nmain = .:child_count\nown = Own:child_count\n") == 1);
+    CHECK(has("DIFFERENT    crowd\n") && has("So the rate matters whatever the numbers are"));
+    CHECK(has("NEVER MOVED  main") && has("NEVER MOVED  own"));
+    if (failures) std::puts(output.c_str());
+    scenario(scene + "crowd.tscn\n");
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("\ncrowd_child_count = Crowd:child_count\n"));
     if (failures) std::puts(output.c_str());
     // Two deals agree by luck, and more of them don't.
     CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
