@@ -467,7 +467,8 @@ in one of them that ends up to one frame late. They were used to build this:
   of `owner/name`. The first 700 are left out, because about 500 of them were used, and so are all names that the 116 code searches of the last two groups give. The
   rules for the size, native code, C# and the words `time_scale`, "shake" and "trauma" are the ones from before.
 - **Scenarios:** made by the same program as before, so 3 seconds in the first scene in which seed 1 and seed 2 differ at 60 FPS, with up to four values that differ there.
-- **What counts:** projects in which one of the three programs says `SAME (random numbers dealt again)`.
+- **What counts:** projects in which one of the three programs says `SAME (random numbers dealt again)`. They are taken in that order until the program
+  without the six deals has given 30 of these answers that can be judged, or to the end of the list.
 - **Right or wrong:** in four copies every random number has the same place in its range, at 0.12, 0.37, 0.62 and 0.87. A `SAME` is wrong when
   the rates differ in one of them, unless the code shows that this comes from the copy. It can't be judged when the value stands still in all four.
 - **Good enough:** of the answers `SAME (random numbers dealt again)` that can be judged at most one in 10 is wrong, and at least 9 of 10 right ones that the program without
@@ -477,8 +478,10 @@ in one of them that ends up to one frame late. They were used to build this:
 
 - **Projects:** Godot 4 games with a line such as `if randf() < 0.01:` in `_process`, without a delta time in it. They come from the list above, all 2835 names, and
   from 126 code searches for such lines with 581 names. The words don't matter here, so a project from an earlier group could come up again. The names that the 116 searches give are left out.
-- **Scenarios:** 3 seconds with the same keys, in the main scene or one of up to six others that use such a script, the first one in which a value differs between seed 1
-  and seed 2 and also changes in a copy in which that chance never comes true. Up to four such values.
+- **Scenarios:** 10 seconds with the same keys, in one of up to six scenes that use such a script or else the main scene, the first one in which a value differs between seed 1
+  and seed 2 and also changes in a copy in which that chance never comes true. Up to four such values. The number of nodes in a node (`child_count`) is one of
+  the numbers. The plan first said 3 seconds, and there was no `child_count`. In the first projects most chances only made nodes or were too rare for that,
+  so both were changed, before any project of the group was played at another rate than 60 FPS. Then the code is read, and a scenario only counts when the chance is asked for in every drawn frame.
 - **Right or wrong:** a `DIFFERENT` is right when the code explains it, and the new program doesn't say it any more in a copy in which the script runs in physics steps. A
   `SAME (random numbers dealt again)` is wrong here, because each of these values depends on a chance per drawn frame.
 - **Good enough:** no such `SAME`, at least 9 of 10 `DIFFERENT` right, and at least half of the projects get one.
