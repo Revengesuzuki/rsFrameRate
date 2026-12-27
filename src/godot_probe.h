@@ -72,7 +72,14 @@ class Dealer extends RefCounted:
 			names[id] = "%s %d" % [place, known[place]]
 		return names[id]
 
+	# A function like pick(list) may be called in every drawn frame and for a decision. So a place
+	# is also where it was called from.
 	func of(object: Object, place: String) -> RandomNumberGenerator:
+		if Engine.has_method("capture_script_backtraces"):  # since Godot 4.5
+			for trace in Engine.call("capture_script_backtraces"):
+				for i in trace.get_frame_count():
+					if trace.get_frame_file(i) != get_script().resource_path.get_slice("::", 0):
+						place += " %s:%d" % [trace.get_frame_file(i), trace.get_frame_line(i)]
 		var key := [object.get_instance_id() if object != null else 0, place]
 		if not numbers.has(key):
 			var own := RandomNumberGenerator.new()
