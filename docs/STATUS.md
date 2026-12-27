@@ -1,6 +1,6 @@
 # Status
 
-Last updated 27 December 2026. Version 0.2.12 is released, in the private repository.
+Last updated 27 December 2026. Version 0.2.12 is released, in the private repository. The six more deals are not released yet.
 
 ## Done
 
@@ -441,6 +441,47 @@ What came out of both lists:
 - **`DIFFERENT` with fixed seeds:** three values in three projects, all right. With the group before that makes seven in five projects.
 - A value that agreed in two deals and differs with held numbers was `SAME` in the planned program. Now it isn't, with a test.
 - These projects are not new any more.
+
+### More deals, and chances in drawn frames
+
+The plan was written on 27 December 2026, before the first run. In the group before three of 7 answers `SAME (random numbers dealt again)`
+were probably wrong. The two deals agree by luck when the frame rate only matters with some of the numbers. So such a value now takes
+six more deals, each at the reference rate and at the fastest rate that was different, and has to agree in all of them. That
+is 12 runs more, 39 instead of 27 in the simplest case. When the frame rate matters with one deal in three, two deals miss it in 44% of the games and eight in 4%.
+Compared are 0.2.12, the program from the commit with this plan, and the same program without the six deals, which uses the same numbers.
+
+Before that, 9 made-up games with 12 seeds each. In five a mistake only shows with some random numbers, and in four there is none, apart from a wait
+in one of them that ends up to one frame late. They were used to build this:
+
+| `SAME (random numbers dealt again)` | Without the six deals | With them |
+|---|---|---|
+| Values with a mistake, 60 runs | 40 | 11 |
+| Position after waits that end up to a frame late, 12 runs | 3 | 1 |
+| Values without a mistake, 60 runs | 60 | 60 |
+
+9 of the 11 are from a game in which the mistake needs a rare row of numbers.
+
+**The first group, for the deals:**
+
+- **Projects:** the list of repositories with an MIT license from the group before, made again. It has 3535 names now, in the order of the SHA-256
+  of `owner/name`. The first 700 are left out, because about 500 of them were used, and so are all names that the 116 code searches of the last two groups give. The
+  rules for the size, native code, C# and the words `time_scale`, "shake" and "trauma" are the ones from before.
+- **Scenarios:** made by the same program as before, so 3 seconds in the first scene in which seed 1 and seed 2 differ at 60 FPS, with up to four values that differ there.
+- **What counts:** projects in which one of the three programs says `SAME (random numbers dealt again)`.
+- **Right or wrong:** in four copies every random number has the same place in its range, at 0.12, 0.37, 0.62 and 0.87. A `SAME` is wrong when
+  the rates differ in one of them, unless the code shows that this comes from the copy. It can't be judged when the value stands still in all four.
+- **Good enough:** of the answers `SAME (random numbers dealt again)` that can be judged at most one in 10 is wrong, and at least 9 of 10 right ones that the program without
+  the six deals gives are still there.
+
+**The second group, for the chances:** none of the 26 games before had a chance in every drawn frame.
+
+- **Projects:** Godot 4 games with a line such as `if randf() < 0.01:` in `_process`, without a delta time in it. They come from the list above, all 2835 names, and
+  from 126 code searches for such lines with 581 names. The words don't matter here, so a project from an earlier group could come up again. The names that the 116 searches give are left out.
+- **Scenarios:** 3 seconds with the same keys, in the main scene or one of up to six others that use such a script, the first one in which a value differs between seed 1
+  and seed 2 and also changes in a copy in which that chance never comes true. Up to four such values.
+- **Right or wrong:** a `DIFFERENT` is right when the code explains it, and the new program doesn't say it any more in a copy in which the script runs in physics steps. A
+  `SAME (random numbers dealt again)` is wrong here, because each of these values depends on a chance per drawn frame.
+- **Good enough:** no such `SAME`, at least 9 of 10 `DIFFERENT` right, and at least half of the projects get one.
 
 ### Games made for the hints
 
