@@ -418,6 +418,21 @@ func _process(delta: float) -> void:
 	walk = move_toward(walk, goal, 50.0 * delta)
 )";
 
+// A chance in every drawn frame that comes true once. What it changes looks the same afterwards, only later.
+constexpr const char* kOnce = R"(extends Node2D
+var awake := false
+var goal := 0.0
+var wait := 0.3
+
+func _process(delta: float) -> void:
+	if not awake and randf() < 0.08:
+		awake = true
+	wait -= delta
+	if wait <= 0.0:
+		wait += 0.4
+		goal = randf_range(-100.0, 100.0)
+)";
+
 // A chance in every drawn frame that only makes nodes. No variable counts them.
 constexpr const char* kCrowd = R"(extends Node2D
 func _process(_delta: float) -> void:
@@ -801,6 +816,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "slip.gd") << kSlip;
     std::ofstream(dir / "slip.tscn") << oneNode("slip.gd");
+    std::ofstream(dir / "once.gd") << kOnce;
+    std::ofstream(dir / "once.tscn") << oneNode("once.gd");
     std::ofstream(dir / "crowd.gd") << kCrowd;
     std::ofstream(dir / "count.gd") << "extends Node2D\nvar child_count := 7\n";
     std::ofstream(dir / "crowd.tscn") << "[gd_scene load_steps=3 format=3]\n"
@@ -1000,6 +1017,10 @@ int main(int argc, char** argv) {
     if (failures) std::puts(output.c_str());
     scenario(scene + "crowd.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("\ncrowd_child_count = Crowd:child_count\n"));
+    if (failures) std::puts(output.c_str());
+    // In a deal all drawn frames in a stretch of time get the same numbers, and so the chance comes at the same moment.
+    CHECK(scenario(scene + "once.tscn\n[watch]\nawake = .:awake\ngoal = .:goal\n") == 2);
+    CHECK(has("NOT CHECKED  awake: ") && has("SAME         goal"));
     if (failures) std::puts(output.c_str());
     // Two deals agree by luck, and more of them don't.
     CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
