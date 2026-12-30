@@ -165,8 +165,9 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
         (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
-    const int places = std::max(0, dealOf(run) - (kDealtByPlace - kDealt));
-    if (c.fixSeeds || places > 0) {
+    int places = std::max(0, dealOf(run) - (kDealtByPlace - kDealt));
+    if (places == 0 && run.repeat >= kMoreDeals) places = -1;
+    if (c.fixSeeds || places != 0) {
         command.push_back((temp / "scripts.gd").string());
         command.push_back(c.fixSeeds ? "seeds" : "no seeds");
         command.push_back(std::to_string(places));

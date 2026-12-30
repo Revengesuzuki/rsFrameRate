@@ -49,6 +49,7 @@ func _initialize() -> void:
 // script asks for comes from the global random numbers instead, and those start from the same seed in
 // every run. With a deal, every place in the source that draws a global random number gets numbers of
 // its own, for each object that comes there. From the third deal on a place gives the same number again and again.
+// With deal -1 that is only so for a place that draws in one drawn frame after the other.
 inline constexpr const char* kGodotScripts = R"gd(extends Node
 
 # Holds the random numbers of each place and object.
@@ -64,6 +65,8 @@ class Dealer extends RefCounted:
 	var part := 0  # goes up with every part of a frame
 	var counted := true  # does the same happen in this part at every rate?
 	var taken := {}  # how often a place was asked in the last part
+	var frame := 0  # drawn frames so far
+	var often := {}  # with deal -1: how many drawn frames in a row a place was asked, and the last one
 	var loose := []  # scripts with random numbers that could not be replaced
 	var left := RegEx.create_from_string("(?<!func |as RandomNumberGenerator\\)\\.)\\b(?:randf|randi|randf_range|randi_range|randfn|rand_weighted|pick_random|shuffle)\\s*\\(")
 
@@ -104,11 +107,24 @@ class Dealer extends RefCounted:
 		var key := [object.get_instance_id() if object != null else 0, place]
 		if held:
 			return still(object, place, key)
+		if deal < 0 and not is_often(key):
+			var next := RandomNumberGenerator.new()
+			next.seed = randi() * 0x9E3779B97F4A7C1
+			return next
 		if not numbers.has(key):
 			var own := RandomNumberGenerator.new()
 			own.seed = hash([deal, extra, name_of(object), place]) * 0x9E3779B97F4A7C1
 			numbers[key] = own
 		return numbers[key]
+
+	# The global numbers go by the time, so that a decision gets the same one at every rate. A chance that is taken in
+	# every drawn frame would then come true at the same moment too.
+	func is_often(key: Array) -> bool:
+		var row: Array = often.get(key, [0, -2])
+		if not counted and row[0] < 3 and row[1] != frame:
+			row = [row[0] + 1 if row[1] == frame - 1 else 1, frame]
+			often[key] = row
+		return row[0] >= 3
 
 	# In a physics step the second question gets another number than the first one, because the steps are
 	# the same at every rate. In a drawn frame it only does after 50, for a loop that waits for another one.
@@ -178,7 +194,7 @@ func _init() -> void:
 			changes["\\.\\s*randomize\\s*\\(\\s*\\)"] = ".set_seed(randi())"
 			changes["\\brandomize\\s*\\(\\s*\\)"] = "pass"
 	var deal := args[6].to_int()
-	if deal > 0:
+	if deal != 0:
 		var dealer := Dealer.new()
 		dealer.deal = deal
 		dealer.extra = args[7]
@@ -190,7 +206,7 @@ func _init() -> void:
 		var text: String = texts[path]
 		for pattern in changes:
 			text = RegEx.create_from_string(pattern).sub(text, changes[pattern], true)
-		if deal > 0:
+		if deal != 0:
 			text = with_places(text, path, defined, draw)
 		if deal > 2 and Engine.get_meta("rsframerate").draws(text):
 			Engine.get_meta("rsframerate").loose.append(path)
@@ -285,7 +301,7 @@ class Probe extends Node:
 	var steps := 0  # physics steps since the scene began
 	var late := 0  # with cfg.deal 3 and 4: frames so far in which something after the last _process drew numbers
 	var expected := -1  # the first number of that part, until it is over
-	var dealer: Object  # with cfg.deal 7 and 8, see kGodotScripts
+	var dealer: Object  # when places have numbers of their own, see kGodotScripts
 	var timers := {}  # with cfg.deal: how many timers had the same place in the tree
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
@@ -325,8 +341,9 @@ class Probe extends Node:
 		seed(int(cfg.seed))
 		# The way a game does it. Scripts can then use current_scene in _ready.
 		get_tree().change_scene_to_packed(packed)
-		if cfg.deal > 6:
+		if Engine.has_meta("rsframerate"):
 			dealer = Engine.get_meta("rsframerate")
+		if cfg.deal > 6:
 			get_tree().node_added.connect(look_inside)
 		get_tree().node_added.connect(scene_added)
 		get_tree().physics_frame.connect(frame_began)
@@ -349,7 +366,7 @@ class Probe extends Node:
 			return
 		if n == 0:
 			Engine.physics_ticks_per_second = ticks
-			if dealer != null:
+			if cfg.deal > 6:
 				node.ready.connect(func(): dealer.held = true, CONNECT_ONE_SHOT)
 			return
 		# A new scene begins when a drawn frame is over. What counts is the last physics step
@@ -374,6 +391,7 @@ class Probe extends Node:
 			seed(hash([int(cfg.deal), cfg.extra, part, number]) * 0x9E3779B97F4A7C1)
 		if dealer != null:
 			dealer.part += 1
+			dealer.frame += int(part == "frame")
 			dealer.counted = not part in ["frame", "late", "read"]
 
 	# What comes after the last _process: timers, tweens and calls that wait. In the first two deals

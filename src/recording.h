@@ -40,7 +40,8 @@ struct Recording {
     // kDealtByPlace on each place in the scripts has numbers of its own, for each object. In the
     // two from kHeld on it gives the same number again and again. From kMoreSeeds on the runs have
     // other seeds, like those from kOtherSeeds on, but at the slowest and the fastest rate. From
-    // kMoreDeals on they are deals like the first kDealWays, again and again with other numbers.
+    // kMoreDeals on they are deals like the first kDealWays, again and again with other numbers, but a place
+    // that draws in every drawn frame has numbers of its own in all of them.
     int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
