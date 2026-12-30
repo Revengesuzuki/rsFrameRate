@@ -15,7 +15,8 @@ namespace fs = std::filesystem;
 namespace rsfr {
 namespace {
 
-// When the frame rate matters with one deal in three, all of them and the two before agree in 4% of the games.
+// The probe knows this number too. A place gets a number from another sixth of the range in each of them, so that a mistake
+// that shows in a third of the range can't stay hidden.
 constexpr int kDealsAgain = 6;
 
 struct Lines {

@@ -66,6 +66,8 @@ class Dealer extends RefCounted:
 	var counted := true  # does the same happen in this part at every rate?
 	var taken := {}  # how often a place was asked in the last part
 	var frame := 0  # drawn frames so far
+	var moment := []  # what the numbers of this part of the frame go by
+	var asked := {}  # with deal -1: how often each place was asked in this part
 	var often := {}  # with deal -1: how many drawn frames in a row a place was asked, and the last one
 	var loose := []  # scripts with random numbers that could not be replaced
 	var left := RegEx.create_from_string("(?<!func |as RandomNumberGenerator\\)\\.)\\b(?:randf|randi|randf_range|randi_range|randfn|rand_weighted|pick_random|shuffle)\\s*\\(")
@@ -108,14 +110,28 @@ class Dealer extends RefCounted:
 		if held:
 			return still(object, place, key)
 		if deal < 0 and not is_often(key):
-			var next := RandomNumberGenerator.new()
-			next.seed = randi() * 0x9E3779B97F4A7C1
-			return next
+			return spread_out(object, place, key)
 		if not numbers.has(key):
 			var own := RandomNumberGenerator.new()
 			own.seed = hash([deal, extra, name_of(object), place]) * 0x9E3779B97F4A7C1
 			numbers[key] = own
 		return numbers[key]
+
+	# Independent numbers easily leave out the small part of the range in which a mistake shows. There are six such
+	# deals, and together they have one number from every sixth of the range for each question.
+	func spread_out(object: Object, place: String, key: Array) -> RandomNumberGenerator:
+		var times: int = asked.get(key, 0)
+		asked[key] = times + 1
+		var sixth := posmod(hash([moment, name_of(object), place, times]) + extra.get_slice(" ", 1).to_int(), 6)
+		var own := RandomNumberGenerator.new()
+		var from := randi()
+		for i in 1000:
+			var number := hash([from, i]) * 0x9E3779B97F4A7C1
+			own.seed = number
+			if int(own.randf() * 6.0) == sixth:
+				own.seed = number
+				break
+		return own
 
 	# The global numbers go by the time, so that a decision gets the same one at every rate. A chance that is taken in
 	# every drawn frame would then come true at the same moment too.
@@ -391,6 +407,8 @@ class Probe extends Node:
 			seed(hash([int(cfg.deal), cfg.extra, part, number]) * 0x9E3779B97F4A7C1)
 		if dealer != null:
 			dealer.part += 1
+			dealer.moment = [part, number]
+			dealer.asked.clear()
 			dealer.frame += int(part == "frame")
 			dealer.counted = not part in ["frame", "late", "read"]
 
