@@ -1,6 +1,6 @@
 # Status
 
-Last updated 27 December 2026. Version 0.2.12 is released, in the private repository. The six more deals are not released yet.
+Last updated 31 December 2026. Version 0.2.12 is released, and 0.2.13 is on main. The repository is public.
 
 ## Done
 
@@ -485,6 +485,42 @@ in one of them that ends up to one frame late. They were used to build this:
 - **Right or wrong:** a `DIFFERENT` is right when the code explains it, and the new program doesn't say it any more in a copy in which the script runs in physics steps. A
   `SAME (random numbers dealt again)` is wrong here, because each of these values depends on a chance per drawn frame.
 - **Good enough:** no such `SAME`, at least 9 of 10 `DIFFERENT` right, and at least half of the projects get one.
+
+**What came out, 31 December 2026.** The 116 old searches gave 4030 names. 891 projects of the first list could be used, 241 had a scenario, and 21 count.
+Columns: the program without the six deals, the one from the commit with the plan, and 0.2.13, which has two more changes that are described below. In all of them only values with this answer count.
+
+| `SAME (random numbers dealt again)` | 0.2.12 | Without | With | 0.2.13 |
+|---|---|---|---|---|
+| The rates agree in the four copies | 16 | 15 | 12 | 7 |
+| They differ in one of them | 6 | 5 | 1 | 2 |
+| Can't be judged | 5 | 4 | 4 | 1 |
+| Runs for all 21 games | 867 | 865 | 1107 | 1097 |
+
+- **Both goals were missed by the count of the plan.** 2 of 9 are wrong and not 1 in 10, and 7 of 15 are still there and not 9 of 10.
+- The code was read for the 8 that are gone. All of them do depend on the frame rate with some numbers: five come from a chance in a drawn frame, one from adding
+  up a cosine step by step, one from a wait that ends up to a frame late, and one from `move_and_slide` in `_process` with a speed that is set in a physics step. The
+  four copies are too few to show that. So no right answer is known to be lost, but that was not the way to judge that the plan had.
+- One of the two wrong ones needs two short waits in a row. In the other game a second value is `DIFFERENT`, so the user sees that something is wrong.
+
+**The second group** had 82 projects with such a line. 19 had a scenario, and in 10 of them the chance is taken in every drawn frame and matters.
+
+- Three have a `DIFFERENT`: a score that goes down in 1% of the drawn frames, and the number of nodes in two games that make enemies or shots that way. In copies that take
+  the chance in physics steps all three are `SAME`. The two games are only caught with `child_count`.
+- In two games the program from the plan said `SAME (random numbers dealt again)`, about an enemy that wakes up and about a jitter. That was wrong, so the goal was missed. In
+  the first two ways to deal, all drawn frames in a stretch of time get the same numbers, and a chance that comes true once then does so at the same moment
+  at every rate. Now a place that was asked in three drawn frames in a row has a row of numbers of its own in the six deals. Both are `NOT CHECKED` now.
+- Fewer than half of the projects have a `DIFFERENT`, so that goal was missed too. In the other seven the chance switches something on or off or shakes it. All
+  runs then end alike, and nothing can be said from the end.
+
+**The two changes** were made after the first results, so for them the two groups are not new projects any more.
+
+- The row of numbers for places that draw in every drawn frame, see above.
+- Six independent numbers often leave out the part of the range in which a mistake shows. Now they come from six different sixths of it, for each place and moment. A
+  made-up mistake that needs one certain sixth was `SAME` in 2 of the 12 runs before and in none after.
+
+The made-up games again, with 0.2.13: 9 of 60 values with a mistake are `SAME (random numbers dealt again)`, 8 of them from the game that needs a rare row of
+numbers. All 60 without a mistake still are, and also all 24 in two new games, one with waits of 0.1 seconds and one with bursts in physics steps. In two new games with a chance in every
+drawn frame none of the 36 is.
 
 ### Games made for the hints
 
@@ -1062,8 +1098,9 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. A wrong `SAME` after two deals that agree by luck. More deals would find more of them, but each one costs a run at every rate.
-3. A real game with a chance in every drawn frame. None of the 26 had one, so that part is only shown in made-up games.
+2. A chance in every drawn frame that switches something on once. The value is `NOT CHECKED`, because all runs end alike. The moments could be
+   compared over the seeds, but eight of them at each rate may be too few.
+3. `SAME (random numbers dealt again)` is still wrong when a mistake needs two or more rare numbers.
 
 Features stop on 20 January. From 21 January only checks and fixes, and the last
 version has to be ready by 25 January 2027.
