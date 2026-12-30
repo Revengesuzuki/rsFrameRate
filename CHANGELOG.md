@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.13 - 31 December 2026
 
 - `SAME (random numbers dealt again)` takes six more deals now, each at the reference rate and the fastest rate that was different. Two deals
-  often agree by luck when a mistake only shows with some random numbers. When one of the new ones differs, the value is `NOT CHECKED`.
+  often agree by luck when a mistake only shows with some random numbers. When one of the new ones differs, the value is `NOT CHECKED`. For each question
+  they take a number from another sixth of the range.
+- A chance that is taken in every drawn frame and only comes true once, such as an enemy that wakes up, is no longer `SAME`. The tool gave
+  all drawn frames in a stretch of time the same numbers, so the enemy woke up at the same moment at every rate. In the six new deals such a line has numbers of its own.
+- `Enemies:child_count` watches how many nodes there are in `Enemies`. A game that makes enemies too often at a fast rate mostly shows it only
+  there. A scan lists it for nodes with a script and for plain ones.
 - `seed` in the scenario also changes the numbers of the deals and the held ones. Before, they were the same with every seed.
 
 ## 0.2.12 - 27 December 2026

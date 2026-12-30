@@ -95,7 +95,8 @@ score = /root/Global:score
 ```
 
 Paths start at the scene root, or at the tree root with a leading slash. Numbers,
-bools and 2D or 3D vectors work. Actions are the ones from your input map.
+bools and 2D or 3D vectors work. `Enemies:child_count` is the number of nodes in `Enemies`,
+for a game that makes them while it runs. Actions are the ones from your input map.
 
 Input times must fall on a frame at every rate. With the default rates that means
 multiples of 1/6 second, and the tool tells you the nearest one if you miss.
@@ -182,7 +183,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.12
+- uses: Revengesuzuki/rsFrameRate@v0.2.13
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -301,6 +302,12 @@ moved. `--json FILE` writes the same results for scripts.
   these are `DIFFERENT` with held numbers. For all of them the code explains it, and the difference is gone in copies in which
   that code runs in physics steps. 7 values in these games are `SAME` after the numbers were dealt again, but three of those
   differ in at least one of two copies with fixed numbers, so they are probably wrong. 17 still can't be checked.
+- 21 more Godot games in which 0.2.12 or this version without the six new deals says `SAME (random numbers dealt again)`. 0.2.12 said so about 27 values,
+  and 6 of the 22 that could be judged were wrong in copies with fixed numbers. Version 0.2.13 says it about 10, and 2 of 9 were wrong.
+  So this answer is still the least certain one.
+- 10 Godot games with a chance in every drawn frame, such as `if randf() > 0.9999` before a shot. In three of them the number of enemies or shots, or the score,
+  is `DIFFERENT`, and not any more in copies that take the chance in physics steps. In the other seven the chance only switches something
+  or shakes it, and the values are `NOT CHECKED`.
 - 19 made-up games, most of them with 12 seeds each. In the 7 with a mistake all values were `DIFFERENT`, in the 12 without one none was.
 - 13 Godot games with a camera shake next to other random numbers. Of 16 values that should get an answer 11 get one now, and
   none got one with version 0.2.9. 9 of the 16 are from the games that this was built with.
@@ -349,11 +356,13 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
   the scenario more often. Until a value is `SAME` that way it takes 39 times or more instead of 8 with the default rates:
   - with other seeds, to see whether they change the value as much as the rate does;
   - with the same random numbers for each step, or for each place in the scripts, at every rate. If
-    nothing is left of the difference in eight such deals, the value is `SAME (random numbers dealt again)`;
+    nothing is left of the difference in eight such deals, the value is `SAME (random numbers dealt again)`. A line that draws in every
+    drawn frame has numbers of its own in the last six;
   - with one number for each place that comes again and again. If the rates still differ, the value is
     `DIFFERENT (random numbers held still)`;
   - with eight seeds at the slowest and the fastest rate. If the value always ends higher at one of them, it is
-    `DIFFERENT`. That is how a chance in every drawn frame shows, such as `if randf() < 0.01`.
+    `DIFFERENT`. That is how a chance in every drawn frame shows, such as `if randf() < 0.01`. When it only switches
+    something on once, all runs end the same way, and the value is `NOT CHECKED`.
 
   When none of this gives an answer, the value is `NOT CHECKED`. Rare things may not happen at all in these runs.
 
