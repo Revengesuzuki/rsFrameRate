@@ -440,6 +440,20 @@ func _process(_delta: float) -> void:
 		$Crowd.add_child(Node2D.new())
 )";
 
+// This one needs a number from one sixth of the range.
+constexpr const char* kSixth = R"(extends Node2D
+var slip := 0.0
+var bad := false
+
+func _physics_process(_delta: float) -> void:
+	if Engine.get_physics_frames() == 40:
+		bad = int(randf_range(0.0, 6.0)) == 4
+
+func _process(delta: float) -> void:
+	rotation = randf()
+	slip += 1.0 if bad else 60.0 * delta
+)";
+
 // The same mistake with numbers that the tool can't replace.
 constexpr const char* kLoose = R"(extends Node2D
 var goal := 0.0
@@ -814,6 +828,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "getter.tscn") << oneNode("getter.gd");
     std::ofstream(dir / "chance.gd") << kChance;
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
+    std::ofstream(dir / "sixth.gd") << kSixth;
+    std::ofstream(dir / "sixth.tscn") << oneNode("sixth.gd");
     std::ofstream(dir / "slip.gd") << kSlip;
     std::ofstream(dir / "slip.tscn") << oneNode("slip.gd");
     std::ofstream(dir / "once.gd") << kOnce;
@@ -1026,6 +1042,9 @@ int main(int argc, char** argv) {
     CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
     CHECK(has("NOT CHECKED  slip: it depends on random numbers, and with some of them on the frame rate too"));
     CHECK(has("SAME         walk (random numbers dealt again)"));
+    // With these seeds eight independent deals all missed it. Six of them share the range now.
+    for (const char* number : {"2", "8", "13"})
+        CHECK(scenario("[run]\nengine = godot\nseconds = 2\nseed = " + std::string(number) + "\nscene = res://sixth.tscn\n[watch]\nslip = .:slip\n") == 2);
     if (failures) std::puts(output.c_str());
     CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
     if (failures) std::puts(output.c_str());
