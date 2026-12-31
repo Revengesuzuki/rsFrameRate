@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsframerate VERSION 0.2.17 LANGUAGES CXX)
+project(rsframerate VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,7 +23,7 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(rsfr STATIC
-  src/child_process.cpp src/compare.cpp src/config.cpp src/judge.cpp
+  src/cause.cpp src/child_process.cpp src/compare.cpp src/config.cpp src/judge.cpp
   src/recording.cpp src/report.cpp src/runner.cpp src/scan.cpp)
 target_include_directories(rsfr PUBLIC src)
 target_compile_definitions(rsfr PUBLIC RSFR_VERSION="${PROJECT_VERSION}")
@@ -66,7 +66,7 @@ if(BUILD_TESTING)
   target_link_libraries(hint_games PRIVATE rsfr)
 endif()
 
-# cpack in the build folder writes rsframerate-0.2.17-linux-x64.zip and the like.
+# cpack in the build folder writes rsframerate-1.0.0-linux-x64.zip and the like.
 string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" platform)
 string(REPLACE darwin macos platform "${platform}")
 string(REGEX REPLACE "amd64|x86_64" x64 platform "${platform}")

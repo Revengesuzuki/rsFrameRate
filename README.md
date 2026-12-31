@@ -132,6 +132,30 @@ because of what it finds, since many of those differences are harmless. Nodes
 that appear later are listed too. When several have the same name, only the first one
 is, because Godot gives the others a name like `@Enemy@2`.
 
+### Which script is it?
+
+When a value is `DIFFERENT`, the tool goes on and looks for the script behind it:
+
+```
+DIFFERENT    enemy.x
+    ...
+    Look at this script:
+      res://enemies/boss.gd, line 12
+    When only it does that part as often as at 30 FPS, the difference is gone. When only the others do, it stays.
+```
+
+It plays the scenario at the fastest rate again and lets some scripts do what they do in drawn frames only
+as often as the slowest rate draws one. That covers `_process`, `get_process_delta_time()`, `process_frame`,
+`Engine.get_process_frames()` and `create_timer()`. When the difference goes away with one script, and stays
+with all the others, that script is named. The line is where it does this, so the mistake is there or
+in something that is called from there. The scripts are changed in memory, never on the disk, and the
+other answers in the report stay the same.
+
+Sometimes it takes two or three scripts, or each of two is enough because they work together. The report
+says so. It names none when the difference stays although all scripts are held, for example because of a
+`Timer` node, or when a chance in every drawn frame is the reason. The search takes up to 60
+more runs, mostly about 10. `find_script = no` under `[run]` turns it off.
+
 ## An Unreal game
 
 Unreal can already run with a fixed step and without a window. The game has to do two
@@ -176,6 +200,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 | `project = .` | The folder with `project.godot`. |
 | `godot = godot` | The program, looked up in the `PATH`. |
 | `seed = 1` | For the game's random numbers. |
+| `find_script = yes` | Look for the script behind a difference. |
 
 ## On GitHub Actions
 
@@ -183,7 +208,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.17
+- uses: Revengesuzuki/rsFrameRate@v1.0.0
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -289,6 +314,10 @@ or an empty file, but no other one.
 - 142 frame rate mistakes put into copies of those projects on purpose. 139 were found.
   The other three were `NOT CHECKED`: one sent a value to infinity, one only mattered
   while the game started, and one was in a game that depends on random numbers.
+- 91 mistakes put into 25 open source Godot games by a script, one at a time, to see which script version 1.0.0 names. In 82
+  it was the changed one and no other. In one two scripts were named, and the right one was one of them. Eight times
+  there was no name. A round before that, with 24 other games and 94 mistakes, had 80 right, 3 with a second name and
+  11 without one, and the search was changed after it.
 - 98 scenarios with a restart put into 49 Godot projects while a key is held. 79 had a
   finding with version 0.2.5. Five have one now: two are right, and three are false alarms.
 - 66 scenarios with slow motion put into 33 Godot projects. 48 had a finding with version
