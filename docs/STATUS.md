@@ -561,6 +561,22 @@ with this plan play all of them. What counts:
   physics steps. One wrong one is too many: then this change is taken out again.
 - **A `SAME (random numbers dealt again)` that is gone** was wrong when the code shows that the rate matters with some numbers. At most one in 10 may be without such a reason.
 
+**The new made-up games, played once with the program from the commit with this plan:**
+
+- 5 of 48 values with a mistake were `SAME (random numbers dealt again)`, so that goal was just missed. All five are from a game with a die in which two sixes in a row matter.
+- All 72 without a mistake are `SAME`.
+- Of the five games in which something is switched on rightly none was called a chance in every drawn frame, in 60 runs. The chances were `DIFFERENT` in 45 of 48.
+
+**Changed after that, before any project was played:**
+
+- The six deals covered the range only for numbers like `randf()`. A whole number comes from the rest of a division, so a die could miss its six in all of them. Now the seeds are
+  chosen so that a die, a number out of a hundred and `randf()` all come from the wanted sixth.
+- Which numbers stay in the same sixth was the same in all six deals, and so an unlucky order was unlucky in all of them. Now there are twelve deals. In six of them all numbers of
+  a place come from one sixth, and in the other six each has its own. That makes 51 runs instead of 39 with the default rates, only for values that would be `SAME` this way.
+- After it none of the 12 runs of the game with the die is `SAME`. Three more games with whole numbers, two or more in a row, were written before this program was played. None of their 36 values with a mistake
+  is `SAME (random numbers dealt again)`, 5 of them are `SAME` because no such row comes up in the first runs, and all 60 values without a mistake are `SAME`. The first of the two changes alone was worse
+  than before, with 11 of 12 for the die.
+
 ### Games made for the hints
 
 The plan was written on 26 December 2026, before the first run. Until then the games were
