@@ -50,12 +50,20 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
             error = "'" + text + "' is not a " + (isNotFinite(text) ? "finite " : "") + "number (" + name + ")";
             return false;
         }
+        if (std::abs(v) > kLargest && name != "t" && name != "frame") {
+            broken.push_back(name);
+            continue;
+        }
         if (name == "t") t = v;
         else if (name == "frame") frame = v;
         else found.emplace_back(name, v);
     }
     if (!t) {
         error = "line has no t=";
+        return false;
+    }
+    if (std::abs(*t) > kLatest) {
+        error = "t is too large (" + word(*t) + ")";
         return false;
     }
 
@@ -91,6 +99,16 @@ bool ranAtRate(const Recording& run, std::string& why) {
     const double frames = b.v - a.v;
     if (seconds <= 0) {
         why = "game time did not advance";
+        return false;
+    }
+    // Some values may be there before or after the counter.
+    double first = a.t, last = b.t;
+    for (const auto& [name, s] : run.values) {
+        first = std::min(first, s.front().t);
+        last = std::max(last, s.back().t);
+    }
+    if ((last - first) * run.rate > 1.01 * kMostFrames) {
+        why = "more than " + std::to_string(kMostFrames) + " frames";
         return false;
     }
     if (std::abs(frames - seconds * run.rate) > 1.5) {

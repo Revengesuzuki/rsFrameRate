@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -26,21 +25,11 @@ constexpr const char* kUsage =
     "scan plays a Godot scenario and prints [watch] lines for the values that moved.\n"
     "Its exit code is 0 whatever it finds, or 2 when the scenario could not run.\n";
 
-// Ends the way the signal would have ended it, now that the games and their files are gone.
-int stop() {
-#ifndef _WIN32
-    std::signal(rsfr::stopSignal(), SIG_DFL);
-    std::raise(rsfr::stopSignal());
-#endif
-    return 2;
-}
-
 int runScan(const std::string& file) {
     try {
         std::fputs(rsfr::scan(rsfr::loadConfig(file)).c_str(), stdout);
         return 0;
     } catch (const std::exception& e) {
-        if (rsfr::stopSignal()) return stop();
         std::fprintf(stderr, "%s: %s\n", file.c_str(), e.what());
         return 2;
     }
@@ -105,7 +94,6 @@ int main(int argc, char** argv) {
             auto runs = rsfr::runAll(config);
             report = rsfr::judge(config, runs);
         } catch (const std::exception& e) {
-            if (rsfr::stopSignal()) return stop();
             report.problems.push_back(file + ": " + e.what());
         }
         std::printf("%s\n", rsfr::asText(report).c_str());

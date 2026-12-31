@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -55,6 +56,8 @@ private:
     std::string buffer;
 };
 
+constexpr const char* kNotInPath = "it is not in the PATH";
+
 using Clock = std::chrono::steady_clock;
 
 }  // namespace
@@ -65,9 +68,15 @@ namespace {
 
 std::atomic<pid_t> games[64];  // as many as `jobs` can be
 std::atomic<int> stopped{0};
+std::atomic<bool> playing{false};
 static_assert(std::atomic<pid_t>::is_always_lock_free && std::atomic<int>::is_always_lock_free);
 
 extern "C" void onStop(int signal) {
+    if (!playing) {
+        ::signal(signal, SIG_DFL);
+        raise(signal);  // comes when this function is over
+        return;
+    }
     const int before = errno;
     stopped = signal;
     for (const auto& game : games)
@@ -98,9 +107,38 @@ private:
     std::atomic<pid_t>* place = nullptr;
 };
 
+// The system would also look in the folder that the game starts in, when the PATH has an empty or a relative
+// entry. The files there belong to somebody's project.
+std::optional<std::string> findProgram(const std::string& name) {
+    if (name.find('/') != std::string::npos) return name;
+    const char* value = std::getenv("PATH");
+    std::string_view rest = value ? value : "/usr/bin:/bin";
+    while (!name.empty() && !rest.empty()) {
+        const auto end = std::min(rest.find(':'), rest.size());
+        const std::string file = std::string(rest.substr(0, end)) + "/" + name;
+        std::error_code ignored;
+        if (file.front() == '/' && end > 0 && std::filesystem::is_regular_file(file, ignored) && access(file.c_str(), X_OK) == 0)
+            return file;
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
+Playing::Playing() { playing = true; }
+// Ends the way the signal would have ended it, now that the games and their files are gone.
+Playing::~Playing() {
+    playing = false;
+    if (stopped) {
+        ::signal(stopped, SIG_DFL);
+        raise(stopped);
+    }
+}
+
 void stopGamesOnSignals() {
+    // The program that started this one may ignore the news of ended processes. Then nobody keeps their exit codes.
+    ::signal(SIGCHLD, SIG_DFL);
     for (const int signal : {SIGINT, SIGTERM, SIGHUP}) {
         struct sigaction now {};
         // nohup and the background of a shell ignore some, and that has to stay so.
@@ -119,6 +157,11 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
                          double timeoutSeconds,
                          const std::function<void(std::string_view)>& onLine) {
     ProcessResult result;
+    const auto program = findProgram(command[0]);
+    if (!program) {
+        result.error = kNotInPath;
+        return result;
+    }
 
     // Everything the child needs is built before fork: other threads may hold
     // the allocator's lock at that moment.
@@ -161,7 +204,7 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
         dup2(out[1], 2);
         if (chdir(where.c_str()) == 0) {
             environ = envp.data();
-            execvp(argv[0], argv.data());
+            execvp(program->c_str(), argv.data());
         }
         const int e = errno;
         [[maybe_unused]] const auto n = write(fail[1], &e, sizeof e);
@@ -247,6 +290,8 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
 
 void stopGamesOnSignals() {}
 int stopSignal() { return 0; }
+Playing::Playing() {}
+Playing::~Playing() {}
 
 namespace {
 
@@ -265,6 +310,27 @@ std::string lastError() {
     std::string s(buf, n);
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == '.')) s.pop_back();
     return s;
+}
+
+// The system would look in the current folder before the PATH, and the files there belong to somebody's project.
+std::optional<std::wstring> findProgram(const std::wstring& name) {
+    if (name.find_first_of(L"/\\:") != std::wstring::npos) return name;
+    const wchar_t* value = _wgetenv(L"PATH");
+    std::wstring rest = value ? value : L"";
+    while (!name.empty() && !rest.empty()) {
+        const auto end = std::min(rest.find(L';'), rest.size());
+        std::wstring folder = rest.substr(0, end);
+        rest.erase(0, end + 1);
+        std::erase(folder, L'"');
+        if (!std::filesystem::path(folder).is_absolute()) continue;
+        for (const std::wstring& file : {folder + L"\\" + name + L".exe", folder + L"\\" + name}) {
+            // Without a dot Windows would add .exe to it again.
+            if (file.size() == folder.size() + 1 + name.size() && name.find(L'.') == std::wstring::npos) continue;
+            const DWORD what = GetFileAttributesW(file.c_str());
+            if (what != INVALID_FILE_ATTRIBUTES && !(what & FILE_ATTRIBUTE_DIRECTORY)) return file;
+        }
+    }
+    return std::nullopt;
 }
 
 // The inverse of CommandLineToArgvW.
@@ -311,6 +377,11 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
                          double timeoutSeconds,
                          const std::function<void(std::string_view)>& onLine) {
     ProcessResult result;
+    const auto program = findProgram(wide(command[0]));
+    if (!program) {
+        result.error = kNotInPath;
+        return result;
+    }
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE readEnd = nullptr, writeEnd = nullptr;
     if (!CreatePipe(&readEnd, &writeEnd, &inherit, 0)) {
@@ -340,8 +411,8 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
     si.StartupInfo.hStdError = writeEnd;
     si.lpAttributeList = list;
 
-    std::wstring line;
-    for (const auto& a : command) line += (line.empty() ? L"" : L" ") + quote(wide(a));
+    std::wstring line = quote(*program);
+    for (std::size_t i = 1; i < command.size(); ++i) line += L" " + quote(wide(command[i]));
     std::wstring block = environmentWith(env);
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};

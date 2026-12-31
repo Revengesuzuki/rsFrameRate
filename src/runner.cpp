@@ -63,8 +63,13 @@ private:
     std::deque<std::string> lines;
 };
 
-std::string outcome(const ProcessResult& r, const std::string& program, double timeout) {
-    if (!r.started) return "can't start " + program + ": " + r.error;
+std::string outcome(const ProcessResult& r, const std::string& program, const fs::path& dir, double timeout) {
+    if (!r.started) {
+        std::error_code ignored;
+        const bool here = program.find_first_of("/\\") == std::string::npos && !program.empty() &&
+                          (fs::is_regular_file(dir / program, ignored) || fs::is_regular_file(dir / (program + ".exe"), ignored));
+        return "can't start " + program + ": " + r.error + (here ? "; write ./" + program + " for the one next to the scenario" : "");
+    }
     if (r.timedOut) return "still running after " + word(timeout) + " s";
     if (!r.error.empty()) return r.error;
     if (r.exitCode != 0) return "the game ended with exit code " + std::to_string(r.exitCode);
@@ -85,7 +90,7 @@ void runCommand(const Config& c, Recording& run) {
         if (bad.empty() && !readLine(line, run, error)) bad = error;
         if (rsfrPart(line).empty()) tail.add(line);
     });
-    run.error = outcome(r, command[0], c.timeout);
+    run.error = outcome(r, command[0], c.dir, c.timeout);
     run.hung = r.timedOut;
     if (r.timedOut && !bad.empty()) run.error += ", and " + bad;
     if (!run.error.empty() && r.started) run.error += tail.text();
@@ -230,7 +235,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     if (!error.empty()) return void(run.error = error);
     // A crash while Godot quits is the game's own matter, everything was written before that. After any
     // other one the file may be cut in the middle of a line.
-    if (!done || r.timedOut) error = outcome(r, program, c.timeout);
+    if (!done || r.timedOut) error = outcome(r, program, c.dir, c.timeout);
     if (error.empty() && !broken.empty()) return void(run.error = broken);
     if (error.empty() && !done) error = "the game quit before the scenario was over";
     if (!error.empty() && r.started) error += tail.text();
@@ -245,6 +250,7 @@ Recording planned(int rate, int repeat) {
 }
 
 void play(const Config& config, std::vector<Recording>& runs) {
+    const Playing playing;  // until the folder is gone
     const TempDir temp;
     if (config.engine == Config::Godot) {
         fs::path project = (config.dir / config.project).lexically_normal();

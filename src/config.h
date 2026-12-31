@@ -14,6 +14,10 @@ namespace rsfr {
 
 // Of one run. A game that never ends would fill the memory otherwise.
 constexpr int kMostFrames = 1000000;
+// Seconds. From there on the time between two frames gets lost in the rounding.
+constexpr double kLatest = 1e10;
+// Beyond that a value counts as infinite, or the distance between two of them would be.
+constexpr double kLargest = 1e100;
 
 // How far a value may be from the reference run before it counts.
 struct Allowance {
