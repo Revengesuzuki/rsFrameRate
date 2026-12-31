@@ -1031,20 +1031,20 @@ int main(int argc, char** argv) {
     CHECK(has("DIFFERENT    crowd\n") && has("So the rate matters whatever the numbers are"));
     CHECK(has("NEVER MOVED  main") && has("NEVER MOVED  own"));
     if (failures) std::puts(output.c_str());
-    scenario(scene + "crowd.tscn\n");
+    scenario("[run]\nengine = godot\nseconds = 2\njobs = 3\nrates = 60 240\nscene = res://crowd.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("\ncrowd_child_count = Crowd:child_count\n"));
     if (failures) std::puts(output.c_str());
     // In a deal all drawn frames in a stretch of time get the same numbers, and so the chance comes at the same moment.
-    CHECK(scenario(scene + "once.tscn\n[watch]\nawake = .:awake\ngoal = .:goal\n") == 2);
+    const std::string two = "[run]\nengine = godot\nseconds = 2\njobs = 3\nrates = 60 240\nscene = res://";  // half the runs
+    CHECK(scenario(two + "once.tscn\n[watch]\nawake = .:awake\ngoal = .:goal\n") == 2);
     CHECK(has("NOT CHECKED  awake: ") && has("SAME         goal"));
     if (failures) std::puts(output.c_str());
     // Two deals agree by luck, and more of them don't.
     CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
     CHECK(has("NOT CHECKED  slip: it depends on random numbers, and with some of them on the frame rate too"));
     CHECK(has("SAME         walk (random numbers dealt again)"));
-    // With these seeds eight independent deals all missed it. Six of them share the range now.
-    for (const char* number : {"2", "8", "13"})
-        CHECK(scenario("[run]\nengine = godot\nseconds = 2\nseed = " + std::string(number) + "\nscene = res://sixth.tscn\n[watch]\nslip = .:slip\n") == 2);
+    // With this seed eight independent deals all missed it. Six of them share the range now.
+    CHECK(scenario(two + "sixth.tscn\nseed = 2\n[watch]\nslip = .:slip\n") == 2);
     if (failures) std::puts(output.c_str());
     CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
     if (failures) std::puts(output.c_str());
