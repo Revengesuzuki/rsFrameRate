@@ -2,10 +2,13 @@
 
 ## 0.2.15 - 31 December 2026
 
-- The action builds the tool in the runner's temporary folder and no longer in the folder of the project.
+If you use an earlier version, please update, above all when the action checks pull requests from people you don't know.
+
+- Security: the action ran CMake in the folder of the project. Files of that project could change how the tool was built. Now it works in the runner's
+  temporary folder, where the project has no say. All versions with the action are affected, up to 0.2.14.
 - The action can be used more than once in a job with `godot-version`. The second time failed before.
-- A program without a folder in its name, such as `godot`, is looked up in the `PATH` and nowhere else. For one next to the scenario
-  write `./arena`.
+- A program without a folder in its name, such as `godot`, is looked up in the `PATH` and nowhere else. Before, a file of the project with the same
+  name could be started instead, on Windows or with an empty or relative folder in the `PATH`. For one next to the scenario write `./arena`.
 - A value beyond 1e100 counts as infinite and is `NOT CHECKED`. Two values near the largest possible number and far apart were `SAME`.
 - Moments that are more than 1000000 frames apart, or later than 1e10 seconds, are refused. They could keep the comparison busy without an end and fill the memory.
 - Ctrl+C also ends the tool while it compares, and not only while a game runs.
