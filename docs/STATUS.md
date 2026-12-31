@@ -1,6 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.14 is on main. The repository is public.
+Last updated 31 December 2026. Version 0.2.14 is released. The repository is public.
 
 ## Done
 
@@ -26,13 +26,14 @@ Last updated 31 December 2026. Version 0.2.14 is on main. The repository is publ
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.13, the sanitizers with GCC.
+  that was repeated for 0.2.14, the sanitizers with GCC.
+  With Godot 4.5 the Linux program from the release was used.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.13: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 50 on commit c525c68. In run 49 the Godot tests took longer than 780 seconds on macOS. They
-  play fewer runs now and may take 1000. MSVC takes no more than 16380 bytes in one
+  0.2.14: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 53 on commit 5dda77d. In run 52 the Godot tests failed on macOS, because five seconds
+  were too short for a game in them, after 876 seconds. They may take 1000. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
-- The published 0.2.13 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 0.2.14 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -1170,7 +1171,9 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Two full audits in a row without a finding, before version 3.0.0.
+2. Two full audits in a row without a finding, before version 3.0.0. None counts yet: a look at bad input on 31 December found that `--json` could replace a scenario.
+   Empty, random, very large and contradictory scenarios, games that print without end and four games that work against the tool gave no crash then, with the
+   sanitizers. The files of those four projects stayed as they were.
 
 No new features. From 6 January 2027 only checks and fixes. Version 3.0.0 comes by 14 January, and the readme is
 compared with it by 17 January.
