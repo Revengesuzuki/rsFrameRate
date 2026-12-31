@@ -127,8 +127,8 @@ input with the sanitizers. Versions 1.0.0, 2.0.0 and 3.0.0 each need a clean one
   their content and permissions before and after, in the project with its `.git`, the home folder and the temporary folder. The tool changed nothing, also with a read-only project, with links that point out of it,
   after Ctrl+C and `kill`, and when `--json` names a file that is no report. After `kill -9` the games end too, but an empty or small folder
   `rsframerate-...` stays in the temporary folder. The program started only the game and connected to nothing. The action left the `.godot` folder in the project, and with new scripts `.uid` files.
-  Its inputs were tried with quotes, `$(...)`, backticks and line breaks. No code in them ran. On Windows and macOS only the part in the
-  Godot test below was repeated, with 1.0.0, and not the read-only project, the links and the inputs of the action.
+  Its inputs were tried with quotes, `$(...)`, backticks and line breaks. No code in them ran. With 1.0.1 this became `tests/harmless.py` and the
+  workflow `harmless`, which runs on Linux, Windows and macOS.
 - **31 December 2026, on the code of 1.0.0:** the search for the script was read again and tried with 11 small Godot projects that hang when a script is
   held, quit then, remove the tool's own objects, have 1500 scripts, a line of 1 MB, broken UTF-8 or a line break in a file name. Two mistakes came out before that, from
   the names of files and classes, and are in the changelog. The search used to keep all runs without a limit for the memory, and with fixed seeds it could take twice as many runs as it should.
@@ -1204,14 +1204,44 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Choose the feature for 2.0.0. Two candidates:
-   - **Play all scenes of a project without a scenario** and list what depends on the frame rate, with the scripts. Of 242 games that
-     could be imported for the measurement below, a script that tried up to seven scenes with every action found no moving value that is the same at every rate in 115,
-     for example because a scene is a menu or needs something first. So this has to say which scenes it could not judge.
-   - **Record the input while somebody plays** and write it as `[input]` lines. Today they are written by hand.
-   What people need has to be looked up first, and the reason for the choice goes here.
+2. The feature for 2.0.0, see the plan below: play all scenes of a project without a scenario.
+3. The other candidate is for 3.0.0, unless something better turns up: record the input while somebody plays and write it as `[input]` lines.
+   Today they are written by hand.
 
-Main versions come one after the other, and each has one large new feature. Fixes and checks come out as 0.x until then.
+Main versions come one after the other, and each has one large new feature. Fixes and checks come out with a small number.
+
+### Plan for 2.0.0: a whole project without a scenario
+
+Looked up on 31 December 2026, with web searches and no questions to anybody:
+
+- **Recording input for Godot 4 exists several times,** in addons that are kept up. They store their own format for a replay in the same game. None was found that
+  writes a scenario for several frame rates, so it would still be useful here, but the gap is smaller.
+- **Starting every scene exists too,** in scripts that look for errors in the log. None was found that plays the scenes at several frame rates and
+  compares what happens. The usual advice for these bugs is to switch the frame rate in a menu and look.
+- The first thing somebody has to do here is to write a scenario: which scene, which buttons, which values. A project with 40 scenes needs 40 of them. That
+  is the largest step before the first answer, so it comes first.
+
+How it is going to work, decided before the code:
+
+- `rsframerate project FOLDER` lists the scenes of a project, plays each one for a short time at a slow and at a fast rate, twice each, and presses the project's own
+  actions at fixed moments. Actions that begin with `ui_` are left out, because they mostly leave the scene.
+- It looks at what a scan looks at. What differs between two runs at one rate is left out and counted.
+- The report has one part for each script and not for each scene, because one mistake shows in every scene that uses the script. It names the script with the line,
+  the values and the scenes. The search from 1.0.0 finds the script.
+- Every scene is in the report. A scene that can't be loaded, that leaves at once, that has an error or in which nothing moves is listed as not judged, with the reason.
+- It prints a scenario for each finding that can be saved and played again. It writes no file on its own.
+- `--seconds`, `--scenes` with a pattern and `--jobs` make it shorter. The time that is left is printed, because a large project takes long.
+
+The measurement, written before any run:
+
+- **Projects:** Godot 4 games from GitHub as for 1.0.0, in the same order, the next ones after those that were used there. The first 10 are for building the
+  feature, the next 30 are only played when it is finished.
+- **How many scenes are judged:** the share of scenes with at least one value that moves and can be compared, and the reasons for the others.
+- **Mistakes:** the same script as for 1.0.0 puts one mistake at a time into a script that does something in one of the scenes, up to three in each game. Found: a finding that
+  the project did not have before, which names the changed file.
+- **False alarms:** up to 40 findings in the unchanged games are read in the code, chosen by the order of the SHA-256 of project and value.
+- **Good enough:** at least 70% of the mistakes that change something in the played time are found, and at most 10% of the findings that were read are false. If that
+  isn't reached, it stays 1.x until it is.
 
 ### Plan for 1.0.0: which script is it?
 
