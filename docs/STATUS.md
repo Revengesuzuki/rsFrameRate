@@ -1,6 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.17 is released. The repository is public.
+Last updated 31 December 2026. Version 1.0.0 is released. The repository is public.
 
 ## Done
 
@@ -28,12 +28,12 @@ Last updated 31 December 2026. Version 0.2.17 is released. The repository is pub
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
   that was repeated for 0.2.14, the sanitizers with GCC. With Godot 4.5 the Linux program from that release was used.
-  For 0.2.17 it was Godot 4.8 only, also with the sanitizers, and Clang.
+  For 1.0.0 it was GCC with Godot 4.3 and 4.8, the sanitizers with 4.8, and Clang.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.17: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 56 on commit cfe5993. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
+  1.0.0: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 58 on commit 1051fca. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
-- The published 0.2.17 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 1.0.0 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -127,7 +127,8 @@ input with the sanitizers. Versions 1.0.0, 2.0.0 and 3.0.0 each need a clean one
   their content and permissions before and after, in the project with its `.git`, the home folder and the temporary folder. The tool changed nothing, also with a read-only project, with links that point out of it,
   after Ctrl+C and `kill`, and when `--json` names a file that is no report. After `kill -9` the games end too, but an empty or small folder
   `rsframerate-...` stays in the temporary folder. The program started only the game and connected to nothing. The action left the `.godot` folder in the project, and with new scripts `.uid` files.
-  Its inputs were tried with quotes, `$(...)`, backticks and line breaks. No code in them ran. This was not repeated on Windows and macOS.
+  Its inputs were tried with quotes, `$(...)`, backticks and line breaks. No code in them ran. On Windows and macOS only the part in the
+  Godot test below was repeated, with 1.0.0, and not the read-only project, the links and the inputs of the action.
 - **31 December 2026, on the code of 1.0.0:** the search for the script was read again and tried with 11 small Godot projects that hang when a script is
   held, quit then, remove the tool's own objects, have 1500 scripts, a line of 1 MB, broken UTF-8 or a line break in a file name. Two mistakes came out before that, from
   the names of files and classes, and are in the changelog. The search used to keep all runs without a limit for the memory, and with fixed seeds it could take twice as many runs as it should.
@@ -1203,7 +1204,12 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Choose the feature for 2.0.0, see below.
+2. Choose the feature for 2.0.0. Two candidates:
+   - **Play all scenes of a project without a scenario** and list what depends on the frame rate, with the scripts. Of 242 games that
+     could be imported for the measurement below, a script that tried up to seven scenes with every action found no moving value that is the same at every rate in 115,
+     for example because a scene is a menu or needs something first. So this has to say which scenes it could not judge.
+   - **Record the input while somebody plays** and write it as `[input]` lines. Today they are written by hand.
+   What people need has to be looked up first, and the reason for the choice goes here.
 
 Main versions come one after the other, and each has one large new feature. Fixes and checks come out as 0.x until then.
 
