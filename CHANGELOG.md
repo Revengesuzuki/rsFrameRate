@@ -6,6 +6,7 @@
   random numbers that are dealt again or get fixed seeds. Every folder is read once on each way now.
 - On Windows, Ctrl+C and a closed console left the folder `rsframerate-...` in the temporary folder, with the output of the runs. It is removed
   now, as on Linux and macOS.
+- On macOS the game went on when the tool itself was killed with `kill -9`. It ends too now, within a second.
 - `scan` looked for the scripts behind the differences and did not show them. It leaves those runs out now, which are up to 60.
 - On Linux and macOS only you can look into the temporary folder of a run.
 
