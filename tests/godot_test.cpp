@@ -1097,6 +1097,97 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "attack.tscn") << oneNode("attack.gd");
 }
 
+// All files with their permissions and content.
+std::map<std::string, std::string> filesIn(const fs::path& folder) {
+    std::map<std::string, std::string> listed;
+    for (const auto& e : fs::recursive_directory_iterator(folder)) {
+        std::ostringstream content;
+        if (e.is_regular_file()) content << std::ifstream(e.path(), std::ios::binary).rdbuf();
+        listed[e.path().lexically_relative(folder).generic_string()] =
+            std::to_string(static_cast<int>(e.status().permissions())) + (e.is_regular_file() ? " " + content.str() : " folder");
+    }
+    return listed;
+}
+
+// A project that was never imported, and nobody wrote a scenario for it.
+void wholeProject(const std::string& tool, const std::string& godot) {
+    const fs::path dir = fs::temp_directory_path() / "rsframerate whole project";
+    fs::remove_all(dir);
+    const auto write = [&](const std::string& name, const std::string& text) {
+        fs::create_directories((dir / name).parent_path());
+        std::ofstream(dir / name, std::ios::binary) << text;
+    };
+    const auto scene = [&](const std::string& name, const std::string& script) {
+        write(name, "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://" + script +
+                        "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\n[node name=\"Thing\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"1\")\n");
+    };
+    write("project.godot", "config_version=5\n[application]\nconfig/name=\"whole\"\n[input]\nboost={\n\"deadzone\": 0.5,\n\"events\": []\n}\n"
+                           "\"two words\"={\n\"deadzone\": 0.5,\n\"events\": []\n}\npause_game={\n\"deadzone\": 0.5,\n\"events\": []\n}\n"
+                           "ui_accept={\n\"deadzone\": 0.5,\n\"events\": []\n}\n");
+    write("things/heals.gd", "extends Node2D\nvar health := 1.0\n\nfunc _process(_delta):\n\thealth += 0.25\n");
+    write("things/right.gd", "extends Node2D\nvar health := 1.0\n\nfunc _process(delta):\n\thealth += 15.0 * delta\n");
+    // Only shows when the action is pressed. It also writes into the project, which has to stay as it is.
+    write("things/boost.gd", "extends Node2D\n\nfunc _ready():\n\tFileAccess.open(\"res://made.txt\", FileAccess.WRITE).store_line(\"x\")\n\n"
+                             "func _process(_delta):\n\tif Input.is_action_pressed(\"boost\"):\n\t\tposition.x += 3.0\n");
+    write("things/quits.gd", "extends Node2D\n\nfunc _ready():\n\tget_tree().quit()\n");
+    write("things/still.gd", "extends Node2D\nvar health := 1.0\n");
+    scene("levels/one.tscn", "things/heals.gd");
+    scene("levels/two.tscn", "things/heals.gd");
+    scene("levels/right.tscn", "things/right.gd");
+    scene("levels/boost.tscn", "things/boost.gd");
+    scene("levels/quits.tscn", "things/quits.gd");
+    scene("levels/still.tscn", "things/still.gd");
+    write("levels/broken.tscn", "this is no scene\n");
+    scene("addons/other/demo.tscn", "things/heals.gd");
+    scene("hidden/old.tscn", "things/heals.gd");
+    write("hidden/.gdignore", "");
+
+    const fs::path home = fs::temp_directory_path() / "rsframerate home", temp = fs::temp_directory_path() / "rsframerate temp";
+    for (const auto& folder : {home, temp}) {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+    }
+    std::vector<std::pair<std::string, std::string>> elsewhere;
+    for (const char* name : {"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}) elsewhere.emplace_back(name, home.string());
+    for (const char* name : {"TMPDIR", "TEMP", "TMP"}) elsewhere.emplace_back(name, temp.string());
+    const auto before = filesIn(dir);
+    const auto play = [&](std::vector<std::string> options) {
+        std::vector<std::string> command = {tool, "project", "--godot", godot, "--seconds", "1"};
+        command.insert(command.end(), options.begin(), options.end());
+        command.push_back(dir.string());
+        output.clear();
+        const auto r = rsfr::runProcess(command, dir.parent_path(), elsewhere, 400, [&](std::string_view l) { output += std::string(l) + "\n"; });
+        CHECK(filesIn(dir) == before && filesIn(home).empty() && filesIn(temp).empty());
+        return r.exitCode;
+    };
+    CHECK(play({"--json", (dir.parent_path() / "rsframerate whole.json").string()}) == 1);
+    const auto at = [&](const std::string& text) { return output.find(text); };
+    CHECK(has("7 scenes, 4 judged\n"));
+    CHECK(has("\nres://things/heals.gd, line 4\nin res://levels/one.tscn, res://levels/two.tscn\n"));
+    CHECK(at("res://things/heals.gd, line") == output.rfind("res://things/heals.gd, line"));
+    CHECK(has("\nres://things/boost.gd, line 6\nin res://levels/boost.tscn\n"));
+    for (const char* absent : {"res://things/right.gd", "res://addons/", "res://hidden/"}) CHECK(at(absent) == std::string::npos);
+    CHECK(has("not judged, nothing moved:\n        res://levels/still.tscn\n"));
+    CHECK(has("the game quit before the scenario was over:\n        res://levels/quits.tscn\n"));
+    CHECK(has("can't load the scene 'res://levels/broken.tscn':\n"));
+    CHECK(has("they belong to addons: 1 scene\n") && has("pressed: boost\n") && has("not pressed: two words, pause_game\n"));
+    CHECK(has("2 places in the scripts"));
+    if (failures) std::puts(output.c_str());
+    fs::remove(dir.parent_path() / "rsframerate whole.json");
+
+    // The scenario that it prints shows the same thing.
+    const auto begin = at("[run]\n");
+    const std::string printed = output.substr(begin, output.find("\n\n", output.find("[input]", begin)) - begin) + "\n";
+    CHECK(play({"--scenes", "s/right"}) == 0 && has("1 scene, 1 judged\n") && has("No script was found"));
+    CHECK(play({"--scenes", "still"}) == 2 && has("No scene could be judged"));
+    CHECK(play({"--scenes", "nowhere"}) == 2 && has("no scene of the project fits"));
+    run({godot, "--headless", "--path", dir.string(), "--import"}, dir);
+    write("again.rsfr", printed);
+    CHECK(run({tool, "again.rsfr"}, dir) == 1 && has("DIFFERENT    ") && has("Look at this script:\n      res://things/"));
+    if (failures) std::puts((printed + output).c_str());
+    for (const auto& folder : {dir, home, temp}) fs::remove_all(folder);
+}
+
 int main(int argc, char** argv) {
     // CI gives this project to the action, with the values that are right.
     if (argc == 3 && std::string(argv[1]) == "--project") {
@@ -1115,6 +1206,11 @@ int main(int argc, char** argv) {
         return 77;
     }
     const std::string tool = fs::absolute(argv[1]).string();
+    if (argc == 3 && std::string(argv[2]) == "whole") {
+        wholeProject(tool, godot);
+        if (failures == 0) std::puts("ok");
+        return failures == 0 ? 0 : 1;
+    }
     const fs::path dir = fs::temp_directory_path() / "rsframerate godot t\u00eb\u015ft";
     writeProject(dir);
     auto scenario = [&](std::string text) {
@@ -1407,16 +1503,6 @@ int main(int argc, char** argv) {
     if (failures) std::puts(output.c_str());
 
     // Nothing stays behind: not in the project with its .godot, not in the home folder and not in the temporary one.
-    const auto files = [](const fs::path& folder) {
-        std::map<std::string, std::string> listed;
-        for (const auto& e : fs::recursive_directory_iterator(folder)) {
-            std::ostringstream content;
-            if (e.is_regular_file()) content << std::ifstream(e.path(), std::ios::binary).rdbuf();
-            listed[e.path().lexically_relative(folder).generic_string()] =
-                std::to_string(static_cast<int>(e.status().permissions())) + (e.is_regular_file() ? " " + content.str() : " folder");
-        }
-        return listed;
-    };
     const fs::path home = fs::temp_directory_path() / "rsframerate home", temp = fs::temp_directory_path() / "rsframerate temp";
     for (const auto& folder : {home, temp}) {
         fs::remove_all(folder);
@@ -1427,16 +1513,16 @@ int main(int argc, char** argv) {
     for (const char* name : {"TMPDIR", "TEMP", "TMP"}) elsewhere.emplace_back(name, temp.string());
     std::ofstream(dir / "test.rsfr") << "[run]\nengine = godot\ngodot = " + std::string(godot) + "\nseconds = 0.5\nrates = 60 240\nscene = res://cause/main.tscn\n"
                                         "[watch]\nspeed = A:speed\n";
-    const auto before = files(dir);
+    const auto before = filesIn(dir);
     for (const std::vector<std::string>& command : {std::vector<std::string>{tool, "test.rsfr"}, {tool, "scan", "test.rsfr"}}) {
         std::string printed;
         rsfr::runProcess(command, dir, elsewhere, 240, [&](std::string_view l) { printed += std::string(l) + "\n"; });
         CHECK(printed.find("speed") != std::string::npos);
     }
-    CHECK(files(dir) == before && files(home).empty() && files(temp).empty());
-    for (const auto& [name, content] : files(home)) std::puts(("left in the home folder: " + name).c_str());
-    for (const auto& [name, content] : files(temp)) std::puts(("left in the temporary folder: " + name).c_str());
-    for (const auto& [name, content] : files(dir))
+    CHECK(filesIn(dir) == before && filesIn(home).empty() && filesIn(temp).empty());
+    for (const auto& [name, content] : filesIn(home)) std::puts(("left in the home folder: " + name).c_str());
+    for (const auto& [name, content] : filesIn(temp)) std::puts(("left in the temporary folder: " + name).c_str());
+    for (const auto& [name, content] : filesIn(dir))
         if (!before.contains(name) || before.at(name) != content) std::puts(("changed in the project: " + name).c_str());
     fs::remove_all(home);
     fs::remove_all(temp);

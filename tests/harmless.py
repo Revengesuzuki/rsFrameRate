@@ -83,6 +83,8 @@ def everything_works(kind):
     check(kind + ": one with a mistake, and its script", code == 1 and "player.gd, line" in out)
     code, out = play("scan", "wrong.rsfr")
     check(kind + ": scan", code == 0 and "Player:turned" in out)
+    code, out = play("project", "--godot", godot, "--seconds", "1", "--scenes", "res://main.tscn", ".")
+    check(kind + ": the whole project", code == 1 and "res://player.gd, line" in out)
     if failures:
         print(out)
     compare(kind + ": nothing changed", before)
@@ -111,10 +113,10 @@ def games():
     return [line for line in out.splitlines() if "--fixed-fps" in line and "rsframerate-" in line and " Z" not in line[:20]]
 
 
-def interrupted(kind, stop, folder_stays):
+def interrupted(kind, stop, folder_stays, command=("long.rsfr",)):
     before = everything()
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
-    p = subprocess.Popen([tool, "long.rsfr"], cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **group)
+    p = subprocess.Popen([tool, *command], cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **group)
     for _ in range(100):
         if games():
             break
@@ -133,7 +135,7 @@ def interrupted(kind, stop, folder_stays):
     for line in left:
         print("       ", line[:200])
     stays = [n for n in os.listdir(temp) if n.startswith("rsframerate-")]
-    check(kind + (": only a folder stays in the temporary one" if folder_stays else ": no folder stays"), len(stays) == folder_stays)
+    check(kind + (": only our folders stay in the temporary one" if folder_stays else ": no folder stays"), len(stays) == folder_stays)
     for name in stays:
         shutil.rmtree(os.path.join(temp, name))
     compare(kind + ": nothing changed", before)
@@ -188,6 +190,14 @@ if WINDOWS:
 else:
     interrupted("Ctrl+C", lambda p: p.send_signal(signal.SIGINT), 0)
     interrupted("kill", lambda p: p.terminate(), 0)
+
+# The same while a copy of the whole project lies in the temporary folder.
+whole = ("project", "--godot", godot, "--seconds", "1000", "--scenes", "res://main.tscn", ".")
+if WINDOWS:
+    interrupted("project, Ctrl+Break", lambda p: p.send_signal(signal.CTRL_BREAK_EVENT), 0, whole)
+else:
+    interrupted("project, Ctrl+C", lambda p: p.send_signal(signal.SIGINT), 0, whole)
+interrupted("project, ended from outside", lambda p: p.kill(), 2, whole)
 
 shutil.rmtree(root, ignore_errors=True)
 print("ok" if failures == 0 else str(failures) + " failed")

@@ -9,6 +9,7 @@
 #include "compare.h"
 #include "config.h"
 #include "json.h"
+#include "project.h"
 #include "recording.h"
 #include "report.h"
 #include "text.h"
@@ -1156,6 +1157,40 @@ void testCrowdedMoment() {
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(20));
 }
 
+void testProject() {
+    CHECK(matches("*", "") && matches("", "a") && matches("lev", "res://levels/a.tscn") && matches("a?c", "xabcx"));
+    CHECK(matches("levels/*boss", "res://levels/3/boss.tscn") && !matches("levels/*boss", "res://boss/levels/a.tscn"));
+    CHECK(!matches("b", "") && !matches("a?", "ba") && matches("a**b", "ab") && matches("aab", "aaab"));
+
+    const auto actions = actionsOf("[application]\nno={\n}\n[input]\n\njump={\n\"deadzone\": 0.5,\n\"events\": [Object(X,\"a\":{})]\n}\r\n"
+                                   "\"two words\"={\n}\nui_left={\n}\njump={\n}\n[layers]\nother={\n}\n");
+    CHECK((actions == std::vector<std::string>{"jump", "two words"}));
+
+    ProjectReport r;
+    r.rates = {60, 240};
+    r.seconds = 3;
+    CHECK(r.exitCode() == 2);
+    r.scenes = {{"res://a\nb.tscn", "nothing\n::error::moved", false, 0, 0}, {"res://b.tscn", "", false, 2, 1}};
+    CHECK(r.exitCode() == 0 && projectText(r).find("2 scenes, 1 judged\n") == 0);
+    CHECK(projectText(r).find("\nb.tscn") == std::string::npos && projectText(r).find("\n::error") == std::string::npos);
+    Finding f;
+    f.name = "health";
+    f.verdict = Finding::Different;
+    f.search = Finding::Found;
+    f.scripts = {{"res://a.gd", {4, 9}}};
+    f.rate = 240;
+    f.atFirst = f.atEnd = {1, 4};
+    ProjectValue v{"res://b.tscn", "Player:health", "res://a.gd:health", "health", {}};
+    v.report.rates = r.rates;
+    v.report.reference = 60;
+    v.report.findings = {f};
+    r.findings = {{Finding::Found, f.scripts, {v}, {"res://b.tscn"}, "[run]\n"}};
+    CHECK(r.exitCode() == 1 && projectText(r).find("\nres://a.gd, lines 4, 9\nin res://b.tscn\nDIFFERENT    health\n") != std::string::npos);
+    const std::string json = projectJson(r, "my \"game\"");
+    CHECK(json.starts_with("{\"tool\":\"rsframerate\"") && json.find("\"project\":\"my \\\"game\\\"\"") != std::string::npos);
+    CHECK(json.find("{\"file\":\"res://a.gd\",\"lines\":[4,9]}") != std::string::npos);
+}
+
 int main() {
     testStrangeText();
     testManyNames();
@@ -1179,6 +1214,7 @@ int main() {
     testJson();
     testScripts();
     testFarthest();
+    testProject();
     if (failures == 0) std::puts("ok");
     return failures == 0 ? 0 : 1;
 }
