@@ -1,6 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.14 is released. The repository is public.
+Last updated 31 December 2026. Version 0.2.16 is released. The repository is public.
 
 ## Done
 
@@ -26,14 +26,13 @@ Last updated 31 December 2026. Version 0.2.14 is released. The repository is pub
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.14, the sanitizers with GCC.
-  With Godot 4.5 the Linux program from the release was used.
+  that was repeated for 0.2.14, the sanitizers with GCC. With Godot 4.5 the Linux program from that release was used.
+  For 0.2.16 it was Godot 4.8 only, also with the sanitizers, and Clang.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.14: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 53 on commit 5dda77d. In run 52 the Godot tests failed on macOS, because five seconds
-  were too short for a game in them, after 876 seconds. They may take 1000. MSVC takes no more than 16380 bytes in one
+  0.2.16: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 55 on commit 62f9d23. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
-- The published 0.2.14 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 0.2.16 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -106,6 +105,22 @@ what came out of it, and each point has a test that failed before. There are two
 exceptions. The delay in the JSON report got its test afterwards. The folder names on
 Windows are in the end-to-end test, which passes there, but the failure before was only
 read from the code.
+
+### Full audits before 3.0.0
+
+Each one reads every file in `src/`, `action.yml` and the readme against the program, and tries broken, empty, very large and hostile
+input with the sanitizers. Version 3.0.0 needs two in a row without a finding.
+
+- **31 December 2026, on 0.2.14: seven findings,** all fixed in 0.2.15 and listed in its changelog. One of them is that
+  the cmake step of the action worked in the folder of the project. Tests that failed before: the unit tests and the end-to-end tests on Linux, those for the
+  `PATH` also for Windows under Wine. For the action the failure was seen on Linux only, with its steps run by hand. Whether
+  it also happened on Windows and macOS is not known. CI now uses the action with such files on all three. Ctrl+C during the comparison was tried by hand.
+  Input that was tried: 4272 made-up sets of runs, 1500 damaged scenarios, 20 programs with strange output, and 50 MB of random bytes as a scenario.
+- **31 December 2026, on 0.2.15: two findings,** both fixed in 0.2.16 with tests that failed before. Besides the readme and the input above, 14 small Godot projects that quit early, never end,
+  stop the time, remove the node of the tool or watch odd paths were played with the sanitizers. Their files stayed as they were.
+- **The commands of the readme** worked on 31 December 2026 with the Linux file of 0.2.15, as a user without rights and without a network: the build from source, the C++ example, a new
+  Godot project with the scenario from the readme, and `scan`. The program also runs in a folder that holds nothing but itself and the game.
+- **The action** was used from [another public repository](https://github.com/Revengesuzuki/rsFrameRate-example) with 0.2.15, on Linux: two scenarios without a mistake passed and two with one failed.
 
 ### Games with slow motion of their own
 
@@ -927,7 +942,7 @@ The result with 0.2.2, and again with the fixes that came out of it:
 | Nothing moved | 1 | 1 |
 | Scenarios with a right hint, of those with a hint | 4 of 5 | 5 of 5 |
 
-- All eight findings are right. With idle code, timers, tweens and animations tied to
+- All seven findings are right. With idle code, timers, tweens and animations tied to
   physics steps in a copy, all rates agree. Four change a value in every frame without delta
   time, and in four a drawn frame decides in which physics step a jump, a walk or a
   landing begins.
@@ -1171,12 +1186,9 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Two full audits in a row without a finding, before version 3.0.0. None counts yet: a look at bad input on 31 December found that `--json` could replace a scenario.
-   Empty, random, very large and contradictory scenarios, games that print without end and four games that work against the tool gave no crash then, with the
-   sanitizers. The files of those four projects stayed as they were.
+2. Two full audits in a row without a finding, before version 3.0.0. None counts yet, see "Full audits before 3.0.0". The next one is the first that can count, on 0.2.16.
 
-No new features. From 6 January 2027 only checks and fixes. Version 3.0.0 comes by 14 January, and the readme is
-compared with it by 17 January.
+No new features. From 2 January 2027 only checks and fixes. Version 3.0.0 and its readme come by 5 January, if both audits are clean.
 
 ## Working on it
 
