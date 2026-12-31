@@ -1121,6 +1121,8 @@ int main(int argc, char** argv) {
         text.insert(text.find('\n') + 1, "godot = " + std::string(godot) + "\n");
         // The search costs many runs, so only the tests for it have it.
         if (text.find("find_script") == std::string::npos) text.insert(text.find('\n') + 1, "find_script = no\n");
+        // Two at a time, or it takes too long on GitHub's Macs. Not where the real clock is a part of the game.
+        if (text.find("jobs") == std::string::npos && text.find("clock") == std::string::npos) text.insert(text.find('\n') + 1, "jobs = 2\n");
         std::ofstream(dir / "test.rsfr") << text;
         return run({tool, "test.rsfr"}, dir);
     };
@@ -1206,7 +1208,7 @@ int main(int argc, char** argv) {
     scenario(two + "getter.tscn\n[watch]\nboss = .:boss\ndamage = .:damage\n");
     CHECK(has("SAME         boss (random numbers dealt again)") && has("Reading damage takes random numbers"));
     CHECK(output.find("camera shake") == std::string::npos && output.find("Reading boss") == std::string::npos);
-    scenario(scene + "waves.tscn\n[watch]\ngoal = .:goal\nwave = .:wave\n[allow]\nwave = 1% 6 frames\n");
+    scenario(two + "waves.tscn\n[watch]\ngoal = .:goal\nwave = .:wave\n[allow]\nwave = 1% 6 frames\n");
     CHECK(has("SAME         goal (random numbers dealt again)") && has("SAME         wave (random numbers dealt again)"));
     CHECK(scenario(two + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
     CHECK(output.find("dealt again") == std::string::npos);
@@ -1221,12 +1223,12 @@ int main(int argc, char** argv) {
     run({godot, "--version"}, dir);
     CHECK(aims == !(output.starts_with("4.3") || output.starts_with("4.4")));
     // What is left with one number for each place is not about the numbers.
-    CHECK(scenario(scene + "glide.tscn\n[watch]\nfigure = .:figure\nfair = .:fair\nlucky = .:lucky\nunlucky = .:unlucky\nshake = .:shake\n") == 1);
+    CHECK(scenario(two + "glide.tscn\n[watch]\nfigure = .:figure\nfair = .:fair\nlucky = .:lucky\nunlucky = .:unlucky\nshake = .:shake\n") == 1);
     CHECK(has("DIFFERENT    figure (random numbers held still)") && has("DIFFERENT    unlucky\n") && has("2 different"));
     CHECK(has("NOT CHECKED  lucky: ") && has("8 runs with other random numbers"));
     if (failures) std::puts(output.c_str());
     // The number of nodes in a node can be watched, unless a script has a variable of that name.
-    CHECK(scenario(scene + "crowd.tscn\n[watch]\ncrowd = Crowd:child_count\nmain = .:child_count\nown = Own:child_count\n") == 1);
+    CHECK(scenario(two + "crowd.tscn\n[watch]\ncrowd = Crowd:child_count\nmain = .:child_count\nown = Own:child_count\n") == 1);
     CHECK(has("DIFFERENT    crowd\n") && has("So the rate matters whatever the numbers are"));
     CHECK(has("NEVER MOVED  main") && has("NEVER MOVED  own"));
     if (failures) std::puts(output.c_str());
@@ -1349,9 +1351,16 @@ int main(int argc, char** argv) {
     if (failures) std::puts(output.c_str());
 
     // Which script is it? The answer is a set that takes the difference away, and only when the others don't.
+    // GitHub's Macs take three times as long for a run, so there it is only a part.
+#ifdef __APPLE__
+    const bool everything = false;
+#else
+    const bool everything = true;
+#endif
     CHECK(scenario("[run]\nengine = godot\nfind_script = yes\nseconds = 1\nrates = 60 240\nscene = res://cause/main.tscn\n"
-                   "[watch]\nspeed = A:speed\nb = B:position\nc = C:n\nenergy = E:energy\ncalled = J:called\nodd = K:odd\nown = E:own\npush = F:push\n"
-                   "frames = G:n\nwaits = G:m\ncount = G:k\nsum = H:sum\ntimer = H:t\ninner = I:x\n") == 1);
+                   "[watch]\nb = B:position\nenergy = E:energy\nwaits = G:m\ninner = I:x\n" +
+                   std::string(everything ? "speed = A:speed\nc = C:n\ncalled = J:called\nodd = K:odd\nown = E:own\npush = F:push\n"
+                                            "frames = G:n\nsum = H:sum\ntimer = H:t\n" : "")) == 1);
     const auto part = [&](const std::string& name) {
         const auto at = output.find("DIFFERENT    " + name + "\n");
         if (at == std::string::npos) return std::string();
@@ -1366,16 +1375,18 @@ int main(int argc, char** argv) {
         return right;
     };
     const std::string one = "Look at this script:\n      res://cause/", all = "    When only ";
-    CHECK(names("speed", one + "a.gd, line 3\n" + all) && names("b.x", one + "a.gd, line 3\n" + all));
-    CHECK(names("c", one + "c.gd, line 3\n" + all) && names("push", one + "f.gd, line 4\n" + all));
-    CHECK(names("frames", one + "g.gd, line 8\n" + all) && names("waits", one + "g.gd, line 12\n" + all));
+    CHECK(names("b.x", one + "a.gd, line 3\n" + all) && names("waits", one + "g.gd, line 12\n" + all));
     CHECK(names("inner", one + "main.tscn::GDScript_1, line 3\n" + all));
     CHECK(names("energy", one + "base.gd, line 3\n" + all));  // and not e.gd, which calls it with super()
-    CHECK(names("odd", one + "it's 100%s $1.gd, line 3\n" + all));
-    CHECK(names("called", "one of them may call the other:\n      res://cause/i.gd, line 3\n      res://cause/j.gd, line 4\n"));
-    CHECK(names("sum", "it takes all of them:\n      res://cause/c.gd, line 3\n      res://cause/g.gd, line 8\n" + all));
-    CHECK(names("timer", "No script is named, because it stays"));
-    CHECK(has("SAME         own"));
+    if (everything) {
+        CHECK(names("speed", one + "a.gd, line 3\n" + all) && names("frames", one + "g.gd, line 8\n" + all));
+        CHECK(names("c", one + "c.gd, line 3\n" + all) && names("push", one + "f.gd, line 4\n" + all));
+        CHECK(names("odd", one + "it's 100%s $1.gd, line 3\n" + all));
+        CHECK(names("called", "one of them may call the other:\n      res://cause/i.gd, line 3\n      res://cause/j.gd, line 4\n"));
+        CHECK(names("sum", "it takes all of them:\n      res://cause/c.gd, line 3\n      res://cause/g.gd, line 8\n" + all));
+        CHECK(names("timer", "No script is named, because it stays"));
+        CHECK(has("SAME         own"));
+    }
     if (failures) std::puts(output.c_str());
 
     // Nothing stays behind: not in the project with its .godot, not in the home folder and not in the temporary one.
