@@ -1041,7 +1041,7 @@ int main(int argc, char** argv) {
     if (failures) std::puts((late + output).c_str());
 
     // Random numbers that are drawn in every drawn frame shift the others.
-    CHECK(scenario(scene + "shake.tscn\n[watch]\nboss = .:boss\nshake = .:shake\nwalked = .:walked\n") == 2);
+    CHECK(scenario(two + "shake.tscn\n[watch]\nboss = .:boss\nshake = .:shake\nwalked = .:walked\n") == 2);
     CHECK(has("SAME         boss (random numbers dealt again)") && has("SAME         walked\n"));
     CHECK(has("NOT CHECKED  shake: it depends on random numbers") && has("some are drawn in every drawn frame"));
     CHECK(output.find("getter") == std::string::npos);
@@ -1050,11 +1050,11 @@ int main(int argc, char** argv) {
     CHECK(output.find("camera shake") == std::string::npos && output.find("Reading boss") == std::string::npos);
     scenario(scene + "waves.tscn\n[watch]\ngoal = .:goal\nwave = .:wave\n[allow]\nwave = 1% 6 frames\n");
     CHECK(has("SAME         goal (random numbers dealt again)") && has("SAME         wave (random numbers dealt again)"));
-    CHECK(scenario(scene + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
+    CHECK(scenario(two + "chance.tscn\n[watch]\nenemies = .:enemies\n") != 0);
     CHECK(output.find("dealt again") == std::string::npos);
 
     // A decision in a drawn frame gets the same number at every rate, a chance in each one does not.
-    scenario(scene + "bots.tscn\n[watch]\na = A:way\nc = C:way\ngold = B:gold\naim = B:aim\nunlucky = A:unlucky\n");
+    scenario(two + "bots.tscn\n[watch]\na = A:way\nc = C:way\ngold = B:gold\naim = B:aim\nunlucky = A:unlucky\n");
     CHECK(has("SAME         a.x (random numbers dealt again)") && has("SAME         a.y (random numbers dealt again)"));
     CHECK(has("SAME         c.x (random numbers dealt again)") && has("SAME         gold (random numbers dealt again)"));
     CHECK(output.find("SAME         unlucky") == std::string::npos);
@@ -1084,7 +1084,7 @@ int main(int argc, char** argv) {
     CHECK(has("DIFFERENT    awake\n") && has("other random numbers it first changed after ") && has("SAME         goal"));
     if (failures) std::puts(output.c_str());
     // Two deals agree by luck, and more of them don't.
-    CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
+    CHECK(scenario(two + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
     CHECK(has("NOT CHECKED  slip: it depends on random numbers, and with some of them on the frame rate too"));
     CHECK(has("SAME         walk (random numbers dealt again)"));
     // With this seed eight independent deals all missed it. Six of them share the range now.
@@ -1093,18 +1093,18 @@ int main(int argc, char** argv) {
     CHECK(scenario(two + "pair.tscn\nseed = 3\n[watch]\nway = .:way\n") == 2);
     if (failures) std::puts(output.c_str());
     // It only hangs in one of the runs that would show whether the rate matters. So nobody knows.
-    CHECK(scenario(two + "trap.tscn\nseed = 6\ntimeout = 5\n[watch]\nlucky = .:lucky\n") == 2);
-    CHECK(has("NOT CHECKED  lucky: with other random numbers a run did not end within 5 s"));
+    CHECK(scenario(two + "trap.tscn\nseed = 6\ntimeout = 20\n[watch]\nlucky = .:lucky\n") == 2);
+    CHECK(has("NOT CHECKED  lucky: with other random numbers a run did not end within 20 s"));
     if (failures) std::puts(output.c_str());
-    CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
+    CHECK(scenario(two + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
     if (failures) std::puts(output.c_str());
-    CHECK(scenario(scene + "shaker.tscn\n[watch]\nway = .:way\nkind = .:kind\n") == 0);
+    CHECK(scenario(two + "shaker.tscn\n[watch]\nway = .:way\nkind = .:kind\n") == 0);
     CHECK(has("SAME         kind (seeds fixed, random numbers dealt again)"));
     CHECK(has("SAME         way (seeds fixed, random numbers dealt again)"));
     if (failures) std::puts(output.c_str());
 
     // The temporary folder has another name each time, and that must not change the numbers.
-    scenario(scene + "meter.tscn\n[watch]\nluck = .:luck\nfigure = .:figure\n");
+    scenario(two + "meter.tscn\n[watch]\nluck = .:luck\nfigure = .:figure\n");
     CHECK(has("DIFFERENT    figure (random numbers held still)"));
     const std::string meter = output;
     run({tool, "test.rsfr"}, dir);
