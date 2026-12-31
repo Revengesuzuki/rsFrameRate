@@ -44,6 +44,7 @@ jobs:
           if [ -d build/Release ]; then bin=build/Release; fi
           printf '[run]\ncommand = %s {fps}\n' "$(ls $bin/turret $bin/turret.exe 2>/dev/null | head -1)" > turret-ci.rsfr
           "$bin/godot_test" --project godot-ci
+          echo "not a program" > cmake && chmod +x cmake  # the action must not care about it
       - name: Use the action
         if: inputs.all_systems
         uses: ./
@@ -51,6 +52,22 @@ jobs:
           scenarios: turret-ci.rsfr godot-ci/*.rsfr
           godot-version: "4.8"
           godot-project: godot-ci
+      # Again in the same job, with a link this time.
+      - if: inputs.all_systems
+        shell: bash
+        run: |
+          mv cmake other
+          ln -s other cmake
+      - name: Use the action once more
+        if: inputs.all_systems
+        uses: ./
+        with:
+          scenarios: turret-ci.rsfr
+          godot-version: "4.8"
+          godot-project: godot-ci
+      - if: inputs.all_systems
+        shell: bash
+        run: rm cmake other
       - name: Test with Godot
         if: inputs.all_systems
         shell: bash
