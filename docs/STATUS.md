@@ -1241,6 +1241,17 @@ The measurement, written on 31 December 2026 before any run:
   is named, alone or too. If a wrong name turns out to be right, for example because the other script has a mistake of its own, it is counted separately.
 - **Good enough:** at least 80% right and at most 2% wrong. If that isn't reached, it stays 0.x until it is.
 
+What came out of the first 30 games, on 31 December 2026: 90 changed games with a difference, from 28 of them. In the other two no script does anything in
+that scene. **76 were right, 3 wrong and 11 without a name, so it was not good enough.** In all three wrong ones the changed file was named, with a second one next to it.
+The run had begun once before. It was stopped after 11 changed games, because a script and the one it extends were named together, and that was changed first.
+
+Two rules changed after that, so these games no longer count:
+
+- A difference counts as gone when less than a tenth of it is left. Four of the 11 without a name were looked at, and all four had such a rest, from rounding to other frames.
+- The project's own class names can't get in the way any more. With a class called `Dealer`, `Probe` or `Steps` a part of the tool did not start.
+
+So the same is measured again with 30 new games, the next ones in the same order, and with the same limits. This was written before their first run with a mistake.
+
 ## Working on it
 
     cmake -B build && cmake --build build
