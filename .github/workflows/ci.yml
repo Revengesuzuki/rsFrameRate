@@ -67,7 +67,12 @@ jobs:
           godot-project: godot-ci
       - if: inputs.all_systems
         shell: bash
-        run: rm cmake other
+        run: |
+          rm cmake other
+          # The import must not change the settings of an editor that is already there.
+          for folder in "$HOME/.config/godot" "$HOME/.local/share/godot" "$HOME/Library/Application Support/Godot" "$APPDATA/Godot"; do
+            test ! -e "$folder"
+          done
       - name: Test with Godot
         if: inputs.all_systems
         shell: bash
