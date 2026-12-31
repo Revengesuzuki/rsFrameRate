@@ -188,15 +188,13 @@ int main(int argc, char** argv) {
     }
 
     // The game has to end together with the tool, and nothing stays in the temporary folder. For Windows see below.
-    std::vector<std::pair<std::string, std::string>> signals{{"TERM", "143"}};
-#ifdef __linux__
-    signals.push_back({"KILL", "137"});  // nobody is left who could remove the folder
-#endif
+    // After KILL nobody is left who could remove the folder.
+    const std::vector<std::pair<std::string, std::string>> signals{{"TERM", "143"}, {"KILL", "137"}};
     for (const auto& [sent, code] : signals) {
         std::ofstream(dir / "test.rsfr") << "[run]\njobs = 2\ncommand = " + self + " --fake hang {fps}\n";
         fs::remove(dir / "hangs.txt");
         o = Outcome{};
-        rsfr::runProcess({"/bin/sh", "-c", "\"" + tool + "\" test.rsfr & sleep 1; kill -" + sent + " $!; wait $!; echo code $?; exec sleep 0.3"}, dir,
+        rsfr::runProcess({"/bin/sh", "-c", "\"" + tool + "\" test.rsfr & sleep 1; kill -" + sent + " $!; wait $!; echo code $?; exec sleep 1"}, dir,
                          {{"TMPDIR", dir.string()}}, 20, [&](std::string_view l) { o.text += std::string(l) + "\n"; });
         CHECK(has(o, "code " + code));
         int game = 0;
