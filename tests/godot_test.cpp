@@ -454,6 +454,21 @@ func _process(delta: float) -> void:
 	slip += 1.0 if bad else 60.0 * delta
 )";
 
+// A game that hangs with one random number in five, next to a chance that uses delta time rightly.
+constexpr const char* kTrap = R"(extends Node2D
+var lucky := 0
+
+func _process(delta: float) -> void:
+	if randf() < 4.0 * delta:
+		lucky += 1
+
+func _physics_process(_delta: float) -> void:
+	if Engine.get_physics_frames() == 40:
+		var luck := randf()
+		while luck > 0.8:
+			pass
+)";
+
 // And this one needs two short waits in a row.
 constexpr const char* kPair = R"(extends Node2D
 var way := 0.0
@@ -847,6 +862,8 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "sixth.gd") << kSixth;
     std::ofstream(dir / "sixth.tscn") << oneNode("sixth.gd");
+    std::ofstream(dir / "trap.gd") << kTrap;
+    std::ofstream(dir / "trap.tscn") << oneNode("trap.gd");
     std::ofstream(dir / "pair.gd") << kPair;
     std::ofstream(dir / "pair.tscn") << oneNode("pair.gd");
     std::ofstream(dir / "slip.gd") << kSlip;
@@ -997,6 +1014,7 @@ int main(int argc, char** argv) {
           has("no input action 'jump'"));
 
     const std::string scene = "[run]\nengine = godot\nseconds = 2\njobs = 3\nscene = res://";
+    const std::string two = "[run]\nengine = godot\nseconds = 2\njobs = 3\nrates = 60 240\nscene = res://";  // half the runs
     CHECK(scenario(scene + "slow.tscn\n[watch]\ntime = .:time\n") == 0 && has("SAME         time"));
 
     // Other numbers in another order are not a frame rate bug. Next to them one is.
@@ -1005,10 +1023,10 @@ int main(int argc, char** argv) {
     CHECK(has("SAME         second (random numbers dealt again)"));
     CHECK(has("DIFFERENT    steps"));
 
-    scenario(scene + "dice.tscn\n");
+    scenario(two + "dice.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("steps = .:steps"));
     CHECK(has("first = .:first"));
-    scenario(scene + "shake.tscn\n");
+    scenario(two + "shake.tscn\n");
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("walked = .:walked"));
     CHECK(output.find(".:shake") == std::string::npos && has("depend on random numbers"));
 
@@ -1027,7 +1045,7 @@ int main(int argc, char** argv) {
     CHECK(has("SAME         boss (random numbers dealt again)") && has("SAME         walked\n"));
     CHECK(has("NOT CHECKED  shake: it depends on random numbers") && has("some are drawn in every drawn frame"));
     CHECK(output.find("getter") == std::string::npos);
-    scenario(scene + "getter.tscn\n[watch]\nboss = .:boss\ndamage = .:damage\n");
+    scenario(two + "getter.tscn\n[watch]\nboss = .:boss\ndamage = .:damage\n");
     CHECK(has("SAME         boss (random numbers dealt again)") && has("Reading damage takes random numbers"));
     CHECK(output.find("camera shake") == std::string::npos && output.find("Reading boss") == std::string::npos);
     scenario(scene + "waves.tscn\n[watch]\ngoal = .:goal\nwave = .:wave\n[allow]\nwave = 1% 6 frames\n");
@@ -1058,7 +1076,6 @@ int main(int argc, char** argv) {
     CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("\ncrowd_child_count = Crowd:child_count\n"));
     if (failures) std::puts(output.c_str());
     // In a deal all drawn frames in a stretch of time get the same numbers, and so the chance comes at the same moment.
-    const std::string two = "[run]\nengine = godot\nseconds = 2\njobs = 3\nrates = 60 240\nscene = res://";  // half the runs
     CHECK(scenario(two + "once.tscn\n[watch]\nawake = .:awake\ngoal = .:goal\n") == 2);
     CHECK(has("NOT CHECKED  awake: ") && has("SAME         goal"));
     if (failures) std::puts(output.c_str());
@@ -1074,6 +1091,10 @@ int main(int argc, char** argv) {
     CHECK(scenario(two + "sixth.tscn\nseed = 2\n[watch]\nslip = .:slip\n") == 2);
     // Two rare numbers in a row. Six deals with numbers that don't depend on each other missed that with this seed.
     CHECK(scenario(two + "pair.tscn\nseed = 3\n[watch]\nway = .:way\n") == 2);
+    if (failures) std::puts(output.c_str());
+    // It only hangs in one of the runs that would show whether the rate matters. So nobody knows.
+    CHECK(scenario(two + "trap.tscn\nseed = 6\ntimeout = 5\n[watch]\nlucky = .:lucky\n") == 2);
+    CHECK(has("NOT CHECKED  lucky: with other random numbers a run did not end within 5 s"));
     if (failures) std::puts(output.c_str());
     CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
     if (failures) std::puts(output.c_str());
