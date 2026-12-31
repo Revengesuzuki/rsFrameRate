@@ -1,7 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.13 is released. The two changes under "Two rare numbers, and something that is switched on once"
-are not released yet. The repository is public.
+Last updated 31 December 2026. Version 0.2.14 is on main. The repository is public.
 
 ## Done
 
@@ -576,6 +575,24 @@ with this plan play all of them. What counts:
 - After it none of the 12 runs of the game with the die is `SAME`. Three more games with whole numbers, two or more in a row, were written before this program was played. None of their 36 values with a mistake
   is `SAME (random numbers dealt again)`, 5 of them are `SAME` because no such row comes up in the first runs, and all 60 values without a mistake are `SAME`. The first of the two changes alone was worse
   than before, with 11 of 12 for the die.
+
+With 0.2.14 all these games were played again, apart from the ones with rates 30 and 240. None of the 144 values that depend on two rare numbers or more is `SAME (random numbers dealt again)`, and all 240 values
+without a mistake are still `SAME`. 14 of the 144 are `SAME`, because the mistake never came up at any rate.
+
+**A hang** came up while the first projects were played, so all of them were played again after the fix. A game may ask for a number until it is far from the last one. When all numbers of a place
+come from one sixth, that loop never ends. Now the ninth question in the same part of a frame has a sixth of its own. The hang also showed an older mistake: when a run with other random
+numbers doesn't end, the runs that could take a `DIFFERENT` back are not played, and it was reported anyway. Such a value is `NOT CHECKED` now, with the reason. Both have a test.
+
+**The projects, 31 December 2026:** 80 searches gave 516 names. 380 have no file with a license, 23 have native code or C#, 26 are not for Godot 4, 11 are too large, 8 have no project
+and one draws no number in `_process`. Of the 67 that are left nothing differs between two seeds in 42, and 25 have a scenario. The SHA-256 of their scenarios in a row, with `%s` as the folder of the
+project, is `555efc1af3e57a2bf53c9c2970d78d4cfb1325ba646cfc5c2488c2e0c2b801dc`.
+
+- **`DIFFERENT` from the moment of the first change: 6 of 6 values are right,** in four games. 0.2.13 gave up on all of them. A light goes out, a price falls, an obstacle comes and
+  a turret fires, each after a chance in every drawn frame. In copies that take that chance in physics steps all six are `SAME`.
+- **Two of four `SAME (random numbers dealt again)` are gone,** both with a reason in the code. A player aims at the mouse through a camera whose shake fades by a fixed share per frame, and a lamp
+  starts several short waits again without the time that was left. Another lamp with the same script is still `SAME`, so that one is doubtful. That is too few to say how often this answer is wrong now.
+- No other verdict changed between the two programs, apart from one game that did not end within 90 seconds with 0.2.13 and did with this one. Both runs were made next to other work.
+- Most of these projects were used in the group before.
 
 ### Games made for the hints
 
@@ -1153,12 +1170,10 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. A chance in every drawn frame that switches something on once. The value is `NOT CHECKED`, because all runs end alike. The moments could be
-   compared over the seeds, but eight of them at each rate may be too few.
-3. `SAME (random numbers dealt again)` is still wrong when a mistake needs two or more rare numbers.
+2. Two full audits in a row without a finding, before version 3.0.0.
 
-Features stop on 20 January. From 21 January only checks and fixes, and the last
-version has to be ready by 25 January 2027.
+No new features. From 6 January 2027 only checks and fixes. Version 3.0.0 comes by 14 January, and the readme is
+compared with it by 17 January.
 
 ## Working on it
 
