@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- Something that a chance in every drawn frame switches on once can be `DIFFERENT` now, although all runs end alike. The tool compares when the value
+  first changes, over 8 or 16 seeds at the slowest and the fastest rate. The report says when that was, and the JSON report has `firstChange`.
+- `SAME (random numbers dealt again)` was often wrong when a mistake needs two rare numbers in a row, such as two short waits. In the six
+  more deals most numbers of a place now come from the same part of the range.
+
 ## 0.2.13 - 31 December 2026
 
 - `SAME (random numbers dealt again)` takes six more deals now, each at the reference rate and the fastest rate that was different. Two deals

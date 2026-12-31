@@ -362,7 +362,8 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
     `DIFFERENT (random numbers held still)`;
   - with eight seeds at the slowest and the fastest rate. If the value always ends higher at one of them, it is
     `DIFFERENT`. That is how a chance in every drawn frame shows, such as `if randf() < 0.01`. When it only switches
-    something on once, all runs end the same way, and the value is `NOT CHECKED`.
+    something on once, all runs end the same way. Then the moment of the first change is compared, with eight more seeds
+    if eight are not enough to tell.
 
   When none of this gives an answer, the value is `NOT CHECKED`. Rare things may not happen at all in these runs.
 
