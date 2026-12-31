@@ -19,7 +19,7 @@ void stopGamesOnSignals();
 // A closed stdin, stdout or stderr would give its number to a pipe or a file of this program.
 void openStandardStreams();
 // While one of these exists, a signal only ends the games, and the program has the time to remove its files.
-// At all other times the program ends at once.
+// At all other times the program ends at once. With several, that is so until the first one is gone.
 class Playing {
 public:
     Playing();

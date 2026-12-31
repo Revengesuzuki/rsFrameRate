@@ -6,12 +6,12 @@
 #include <cstdint>
 #include <deque>
 #include <fstream>
-#include <random>
 #include <thread>
 
 #include "godot_probe.h"
 #include "json.h"
 #include "child_process.h"
+#include "temp_dir.h"
 #include "text.h"
 
 namespace fs = std::filesystem;
@@ -21,29 +21,6 @@ namespace {
 
 // What the probe may write in one run, in bytes. That is more than kMostBytes of values take as text.
 constexpr std::uintmax_t kLargestOutput = std::uintmax_t{1} << 30;
-
-// A private folder that is removed at the end.
-class TempDir {
-public:
-    TempDir() {
-        std::random_device random;
-        const auto base = fs::temp_directory_path();
-        for (int i = 0; i < 100; ++i) {
-            path = base / ("rsframerate-" + std::to_string(random()));
-            if (!fs::create_directory(path)) continue;
-            fs::permissions(path, fs::perms::owner_all);  // what the game prints is nobody else's business
-            return;
-        }
-        throw std::runtime_error("can't create a temporary folder in " + base.string());
-    }
-    ~TempDir() {
-        std::error_code ignored;
-        fs::remove_all(path, ignored);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    fs::path path;
-};
 
 // "build/game" is meant relative to the config file, "godot" is looked up in PATH.
 std::string programPath(const std::string& name, const fs::path& dir) {
@@ -80,6 +57,17 @@ std::string outcome(const ProcessResult& r, const std::string& program, const fs
     if (!r.error.empty()) return r.error;
     if (r.exitCode != 0) return "the game ended with exit code " + std::to_string(r.exitCode);
     return {};
+}
+
+std::vector<std::pair<std::string, std::string>> userFolders(const fs::path& home) {
+    const std::string user = home.string();
+#if defined(_WIN32)
+    return {{"APPDATA", user}, {"LOCALAPPDATA", user}};
+#elif defined(__APPLE__)
+    return {{"HOME", user}};
+#else
+    return {{"XDG_DATA_HOME", user}, {"XDG_CONFIG_HOME", user}, {"XDG_CACHE_HOME", user}};
+#endif
 }
 
 void runCommand(const Config& c, Recording& run) {
@@ -138,7 +126,7 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"steps\":";
     if (run.repeat < kStepped) s += "null";
     else {
-        s += std::string("{\"others\":") + (run.held.others ? "true" : "false") + ",\"names\":[";
+        s += std::string("{\"others\":") + (run.held.others ? "true" : "false") + ",\"start\":" + (run.held.start ? "true" : "false") + ",\"names\":[";
         for (const auto& name : run.held.scripts) s += (s.back() == '[' ? "" : ",") + jsonString(name);
         s += "]}";
     }
@@ -172,16 +160,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
 
     // An empty user:// for every run: old save games can't change the result,
     // and the run can't touch them.
-    const std::string user = home.string();
-    const std::vector<std::pair<std::string, std::string>> env = {
-#if defined(_WIN32)
-        {"APPDATA", user}, {"LOCALAPPDATA", user},
-#elif defined(__APPLE__)
-        {"HOME", user},
-#else
-        {"XDG_DATA_HOME", user}, {"XDG_CONFIG_HOME", user}, {"XDG_CACHE_HOME", user},
-#endif
-    };
+    const auto env = userFolders(home);
     const std::string program = programPath(c.godot, c.dir);
     std::vector<std::string> command = {
         program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
@@ -210,6 +189,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     std::ifstream in(large ? fs::path() : output, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         if (line == "done") done = true;
+        else if (line == "paused") run.paused = true;
         else if (line.starts_with("error ")) error = plain(line.substr(6));
         else if (line.starts_with("value ")) {
             const auto a = line.find('\t'), b = line.find('\t', a + 1);
@@ -318,6 +298,21 @@ void play(const Config& config, std::vector<Recording>& runs) {
 }
 
 }  // namespace
+
+void importProject(const std::string& godot, const fs::path& project, double timeout) {
+    const Playing playing;
+    const TempDir home;
+    Tail tail;
+    const auto r = runProcess({godot, "--headless", "--path", project.string(), "--import"}, project, userFolders(home.path), timeout,
+                              [&](std::string_view line) { tail.add(line); });
+    if (stopSignal()) throw std::runtime_error("stopped");
+    // What a plugin of the editor does at the end is no reason to give up.
+    std::error_code ignored;
+    if (r.started && !r.timedOut && fs::exists(project / ".godot", ignored)) return;
+    std::string error = outcome(r, godot, project, timeout);
+    if (r.started) error += tail.text();
+    throw std::runtime_error("the import of the project did not work: " + (error.empty() ? "nothing was imported" : error));
+}
 
 std::vector<Recording> runAll(const Config& config) {
     std::vector<Recording> runs;

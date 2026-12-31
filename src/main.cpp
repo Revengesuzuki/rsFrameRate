@@ -8,6 +8,7 @@
 #include "child_process.h"
 #include "config.h"
 #include "judge.h"
+#include "project.h"
 #include "report.h"
 #include "runner.h"
 #include "scan.h"
@@ -23,13 +24,18 @@ std::string shown(const std::string& file) { return (file.starts_with("::") ? ".
 constexpr const char* kUsage =
     "usage: rsframerate [--json FILE] SCENARIO...\n"
     "       rsframerate scan SCENARIO\n"
+    "       rsframerate project [--godot FILE] [--seconds N] [--scenes PATTERN]... [--jobs N] [--json FILE] FOLDER\n"
     "       rsframerate --version\n"
     "\n"
     "Runs each scenario at several frame rates and compares the values it reports.\n"
     "Exit code: 0 all the same, 1 something differs, 2 something was not checked.\n"
     "\n"
     "scan plays a Godot scenario and prints [watch] lines for the values that moved.\n"
-    "Its exit code is 0 whatever it finds, or 2 when the scenario could not run.\n";
+    "Its exit code is 0 whatever it finds, or 2 when the scenario could not run.\n"
+    "\n"
+    "project plays every scene of a Godot project without a scenario, in a copy, and\n"
+    "names the scripts that depend on the frame rate.\n"
+    "Exit code: 0 none found, 1 at least one, 2 no scene could be judged.\n";
 
 int runScan(const std::string& file) {
     try {
@@ -53,12 +59,74 @@ bool mayReplace(const std::string& file) {
     return in.gcount() == 0 ? in.eof() : start == mine;
 }
 
+bool refused(const std::string& jsonFile) {
+    if (jsonFile.empty() || mayReplace(jsonFile)) return false;
+    std::fprintf(stderr, "%s is not a report of rsframerate, so --json does not replace it\n", shown(jsonFile).c_str());
+    return true;
+}
+
+bool writeJson(const std::string& file, const std::string& json) {
+    if (file.empty()) return true;
+    std::ofstream out(file, std::ios::binary);
+    out << "[" << json << "]\n";
+    if (out.flush()) return true;
+    std::fprintf(stderr, "can't write %s\n", rsfr::plain(file, kLongPath).c_str());
+    return false;
+}
+
+int wrongOption(const std::string& text) {
+    std::fprintf(stderr, "%s\n\n%s", rsfr::plain(text).c_str(), kUsage);
+    return 2;
+}
+
+int runProject(int argc, char** argv) {
+    rsfr::ProjectOptions options;
+    std::string jsonFile;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (!a.starts_with("-")) {
+            if (!options.folder.empty() || a.empty()) return wrongOption("project takes one folder");
+            options.folder = a;
+            continue;
+        }
+        if (a != "--godot" && a != "--seconds" && a != "--scenes" && a != "--jobs" && a != "--json") return wrongOption("unknown option " + a);
+        if (i + 1 >= argc) return wrongOption(a + " needs a value");
+        const std::string value = argv[++i];
+        const auto number = rsfr::toNumber(value);
+        if (a == "--godot") options.godot = value;
+        else if (a == "--scenes") options.scenes.push_back(value);
+        else if (a == "--json") jsonFile = value;
+        else if (a == "--jobs") {
+            if (!number || *number < 1 || *number > 64 || *number != static_cast<int>(*number)) return wrongOption("--jobs takes a whole number from 1 to 64");
+            options.jobs = static_cast<int>(*number);
+        } else {
+            if (!number || *number < 1 || *number > 1000 || *number != static_cast<int>(*number)) return wrongOption("--seconds takes a whole number from 1 to 1000");
+            options.seconds = *number;
+        }
+    }
+    if (options.folder.empty()) return wrongOption("project needs a folder");
+    if (refused(jsonFile)) return 2;
+    const std::string folder = options.folder.string();
+    try {
+        const auto report = rsfr::checkProject(options, [](const std::string& line) {
+            std::fprintf(stderr, "    %s\n", rsfr::plain(line, kLongPath).c_str());
+        });
+        std::printf("%s: every scene for %g s at %d and %d FPS\n%s", shown(folder).c_str(), report.seconds, report.rates.front(), report.rates.back(),
+                    rsfr::projectText(report).c_str());
+        return writeJson(jsonFile, rsfr::projectJson(report, folder)) ? report.exitCode() : 2;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s: %s\n", shown(folder).c_str(), rsfr::plain(e.what(), kLongPath).c_str());
+        return 2;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     rsfr::openStandardStreams();
     rsfr::stopGamesOnSignals();
     if (argc == 3 && std::string(argv[1]) == "scan") return runScan(argv[2]);
+    if (argc >= 3 && std::string(argv[1]) == "project") return runProject(argc, argv);
 
     std::vector<std::string> files;
     std::string jsonFile;
@@ -73,19 +141,14 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (a == "--json" && i + 1 < argc) jsonFile = argv[++i];
-        else if (a.starts_with("-")) {
-            std::fprintf(stderr, "unknown option %s\n\n%s", rsfr::plain(a).c_str(), kUsage);
-            return 2;
-        } else files.push_back(a);
+        else if (a.starts_with("-")) return wrongOption("unknown option " + a);
+        else files.push_back(a);
     }
     if (files.empty()) {
         std::fputs(kUsage, stderr);
         return 2;
     }
-    if (!jsonFile.empty() && !mayReplace(jsonFile)) {
-        std::fprintf(stderr, "%s is not a report of rsframerate, so --json does not replace it\n", shown(jsonFile).c_str());
-        return 2;
-    }
+    if (refused(jsonFile)) return 2;
 
     bool different = false, unchecked = false;
     std::string json;
@@ -109,13 +172,6 @@ int main(int argc, char** argv) {
         unchecked = unchecked || report.exitCode() == 2;
         json += (json.empty() ? "" : ",\n") + rsfr::asJson(report, file);
     }
-    if (!jsonFile.empty()) {
-        std::ofstream out(jsonFile, std::ios::binary);
-        out << "[" << json << "]\n";
-        if (!out.flush()) {
-            std::fprintf(stderr, "can't write %s\n", rsfr::plain(jsonFile, kLongPath).c_str());
-            unchecked = true;
-        }
-    }
+    if (!writeJson(jsonFile, json)) unchecked = true;
     return different ? 1 : unchecked ? 2 : 0;
 }

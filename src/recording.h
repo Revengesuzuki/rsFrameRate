@@ -39,6 +39,7 @@ constexpr int kSteppedHeld = 2000;
 struct Held {
     std::set<std::string> scripts;  // a path, and maybe a tab and a line
     bool others = false;            // all but those
+    bool start = false;             // only in the first two frames of the slowest rate
     auto operator<=>(const Held&) const = default;
 };
 
@@ -71,6 +72,7 @@ struct Recording {
     std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::vector<TimeScale> timeScales;  // what the game asked for
     std::set<std::string> missing;  // watched nodes that never came
+    bool paused = false;  // in a scan: the game was paused at the end
     std::string error;  // set when the run can't be used
     bool hung = false;  // the reason is that it did not end
 

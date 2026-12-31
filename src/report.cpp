@@ -63,7 +63,8 @@ void addScripts(std::string& out, const Report& r, const Finding& f) {
                ", the difference is gone. When only the others do, it stays.\n";
     else if (f.search == Finding::Either)
         out += "    When only one of them does that part as often as at " + slow + ", the difference is gone.\n";
-    else if (f.search == Finding::NotInScripts)
+    if (f.onlyStart) out += "    That is enough in the first frames, so something begins in another order there.\n";
+    if (f.search == Finding::NotInScripts)
         out += "    No script is named, because it stays when all scripts do their part in drawn frames as often as\n    at " + slow +
                ". It may come from a Timer or an animation, or from something that is noticed a frame later.\n";
     else if (f.search == Finding::NoScript)
@@ -252,6 +253,17 @@ std::vector<std::string> disagreementNote(const Report& r) {
     return out;
 }
 
+std::string describe(const Report& r, const Finding& f) {
+    std::string out;
+    addDifferent(out, r, f);
+    return out;
+}
+
+const char* searchName(const Finding& f) {
+    static constexpr const char* kNames[] = {"", "not in scripts", "unclear", "gave up", "either", "found"};
+    return kNames[f.search];
+}
+
 std::string asText(const Report& r) {
     std::string out;
     for (const auto& p : r.problems) out += "NOT CHECKED  " + p + "\n";
@@ -364,8 +376,7 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
                    ",\"atEnd\":" + list(f.atEnd);
             if (f.search != Finding::NotLooked) {
-                static constexpr const char* kNames[] = {"", "not in scripts", "unclear", "gave up", "either", "found"};
-                out += std::string(",\"search\":\"") + kNames[f.search] + "\"";
+                out += std::string(",\"search\":\"") + searchName(f) + "\"";
                 out += ",\"scripts\":[";
                 for (std::size_t k = 0; k < f.scripts.size(); ++k) {
                     out += (k ? "," : "") + ("{\"file\":" + jsonString(f.scripts[k].file)) + ",\"lines\":[";

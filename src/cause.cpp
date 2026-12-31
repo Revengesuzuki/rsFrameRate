@@ -86,7 +86,7 @@ public:
     // For something that takes the difference away: does it stay when all others are held, and not this?
     std::optional<bool> isNeeded(const std::set<std::string>& names) {
         for (const auto& name : names) {
-            const auto others = differs({{name}, true});
+            const auto others = differs({{name}, true, false});
             if (!others || !*others) return others;
         }
         return true;
@@ -227,9 +227,14 @@ void findIn(const Config& all, Report& report, bool fixedSeeds, int& runs) {
     // Only now, because a name is worth more than a line when there are too many runs.
     search->allowLines();
     for (Finding* f : open)
-        if (f->search == Finding::Found) {
+        if (f->search == Finding::Found || f->search == Finding::Either) {
             Question q(*search, f->name);
-            if (q.findRate()) narrowLines(q, f->scripts);
+            if (!q.findRate()) continue;
+            if (f->search == Finding::Found) narrowLines(q, f->scripts);
+            // A fast rate draws some frames before the first physics step, so something may begin in another order.
+            Names names;
+            for (const Script& s : f->scripts) names.insert(s.file);
+            f->onlyStart = !q.differs({names, false, true}).value_or(true);
         }
 }
 

@@ -74,7 +74,7 @@ namespace {
 
 std::atomic<pid_t> games[64];  // as many as `jobs` can be
 std::atomic<int> stopped{0};
-std::atomic<bool> playing{false};
+std::atomic<int> playing{0};  // how many Playing exist
 static_assert(std::atomic<pid_t>::is_always_lock_free && std::atomic<int>::is_always_lock_free);
 
 extern "C" void onStop(int signal) {
@@ -160,10 +160,10 @@ std::optional<std::string> findProgram(const std::string& name) {
 
 }  // namespace
 
-Playing::Playing() { playing = true; }
+Playing::Playing() { ++playing; }
 // Ends the way the signal would have ended it, now that the games and their files are gone.
 Playing::~Playing() {
-    playing = false;
+    if (--playing > 0) return;
     if (stopped) {
         ::signal(stopped, SIG_DFL);
         raise(stopped);
@@ -341,7 +341,7 @@ namespace {
 std::mutex gamesLock;
 std::set<HANDLE> games;  // the jobs that hold them
 std::atomic<int> stopped{0};
-std::atomic<bool> playing{false};
+std::atomic<int> playing{0};  // how many Playing exist
 HANDLE cleaned = nullptr;  // an event for the end of Playing
 
 // Windows calls this on a thread of its own, for Ctrl+C, Ctrl+Break and when the console is closed.
@@ -384,10 +384,10 @@ void stopGamesOnSignals() {
 }
 void openStandardStreams() {}
 int stopSignal() { return stopped; }
-Playing::Playing() { playing = true; }
+Playing::Playing() { ++playing; }
 // Ends the way Ctrl+C would have ended it, now that the games and their files are gone.
 Playing::~Playing() {
-    playing = false;
+    if (--playing > 0) return;
     if (stopped) {
         SetEvent(cleaned);
         std::fflush(nullptr);

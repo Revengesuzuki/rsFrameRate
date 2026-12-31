@@ -60,6 +60,7 @@ class RsFrameRateSteps extends RefCounted:
 	var slow := 0
 	var names := {}  # paths, or places as in `used`
 	var others := false  # all but those
+	var start := false  # only in the first two frames of the slowest rate
 	var used := {}  # path, a tab and the line, for everything that a script did in a drawn frame
 	var running := false  # since the scene began
 	var n := 0  # drawn frames since then, with the one that is on its way
@@ -71,7 +72,7 @@ class RsFrameRateSteps extends RefCounted:
 	func holds(path: String, line: int) -> bool:
 		var place := "%s\t%d" % [path.replace("\n", "?").replace("\t", "?"), line]
 		used[place] = true
-		return (names.has(path) or names.has(place)) != others
+		return (names.has(path) or names.has(place)) != others and not (start and n * slow > 2 * fps)
 
 	func begin() -> void:
 		running = true
@@ -334,6 +335,7 @@ func _init() -> void:
 		steps.fps = int(settings.fps)
 		steps.slow = int(settings.slowest)
 		steps.others = settings.steps.others
+		steps.start = settings.steps.start
 		for path in settings.steps.names:
 			steps.names[path] = true
 		Engine.set_meta("rsframerate_steps", steps)
@@ -951,6 +953,8 @@ class RsFrameRateProbe extends Node:
 				for path in dealer.loose:
 					if used(path):
 						out.store_line("loose " + path)
+			if cfg.scan and get_tree().paused:
+				out.store_line("paused")
 			if steps_of != null:
 				for place in steps_of.used:
 					out.store_line("step " + place)

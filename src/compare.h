@@ -116,6 +116,7 @@ struct Finding {
         Either,        // each of `scripts` is enough on its own
         Found,
     } search = NotLooked;
+    bool onlyStart = false;  // it is enough when `scripts` do that in the first two frames of the slowest rate
 };
 
 // A change of the scene or of the time scale that came at another moment than at the

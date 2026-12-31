@@ -10,6 +10,9 @@
 
 namespace rsfr {
 
+// Lets the editor of Godot import `project`, which writes into it. The settings of the user stay out of it.
+void importProject(const std::string& godot, const std::filesystem::path& project, double timeout);
+
 // Runs the scenario twice at every rate. A run that failed carries its error.
 std::vector<Recording> runAll(const Config& config);
 
