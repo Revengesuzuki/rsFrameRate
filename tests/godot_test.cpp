@@ -1166,6 +1166,23 @@ int main(int argc, char** argv) {
     CHECK(has("DIFFERENT    player_turned\n") && has("SAME         second_player_turned_right"));
     CHECK(has(" 0 not checked"));
 
+#ifndef _WIN32
+    // A scan does not name scripts, so it must not play the runs for that.
+    std::ofstream(dir / "count.sh") << "#!/bin/sh\necho x >> count.txt\nexec \"" + std::string(godot) + "\" \"$@\"\n";
+    fs::permissions(dir / "count.sh", fs::perms::owner_all);
+    std::vector<int> played;
+    for (const std::string find : {"yes", "no"}) {
+        fs::remove(dir / "count.txt");
+        std::ofstream(dir / "test.rsfr") << "[run]\nengine = godot\ngodot = ./count.sh\nseconds = 1\nrates = 60 240\nfind_script = " + find +
+                                                "\n[input]\n1/2 = press turn\n";
+        CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("Player:turned\n"));
+        std::ifstream in(dir / "count.txt");
+        played.push_back(0);
+        for (std::string line; std::getline(in, line);) ++played.back();
+    }
+    CHECK(played[0] > 0 && played[0] == played[1]);
+#endif
+
     const std::string start = "[run]\nengine = godot\nseconds = 1\n[watch]\n";
     CHECK(scenario(start + "a = Player:turnt\n") == 2 && has("'Player:turnt' is not a number"));
     CHECK(scenario(start + "a = Player:label\n") == 2 && has("is not a number, bool or vector"));
@@ -1423,6 +1440,16 @@ int main(int argc, char** argv) {
         if (!before.contains(name) || before.at(name) != content) std::puts(("changed in the project: " + name).c_str());
     fs::remove_all(home);
     fs::remove_all(temp);
+
+    // Links back into the project may not lead the search for scripts around in circles.
+    std::error_code noLinks;  // Windows does not let everybody make them
+    for (const char* name : {"circle", "circle2"}) fs::create_directory_symlink(dir, dir / name, noLinks);
+    if (!noLinks) {
+        CHECK(scenario("[run]\nengine = godot\nfind_script = yes\nseconds = 1\ntimeout = 30\nrates = 60 240\n[watch]\nturned = Player:turned\n"
+                       "[input]\n1/2 = press turn\n") == 1);
+        CHECK(has("Look at this script:\n      res://player.gd, line"));
+        for (const char* name : {"circle", "circle2"}) fs::remove(dir / name);
+    }
 
     // Seeds are fixed in autoloads too, and a method of the game with the same name is left alone.
     std::ofstream(dir / "early.gd") << kFate;
