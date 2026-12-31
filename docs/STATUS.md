@@ -132,6 +132,7 @@ input with the sanitizers. Versions 1.0.0, 2.0.0 and 3.0.0 each need a clean one
   held, quit then, remove the tool's own objects, have 1500 scripts, a line of 1 MB, broken UTF-8 or a line break in a file name. Two mistakes came out before that, from
   the names of files and classes, and are in the changelog. The search used to keep all runs without a limit for the memory, and with fixed seeds it could take twice as many runs as it should.
   The older code had its audits above and was only tested again. Unit tests, end-to-end tests and the Godot test passed with the sanitizers (Godot 4.8), with GCC (4.3 and 4.8), and without the Godot test with Clang.
+  On macOS the Godot test watches four of the 13 values in the game made for this, because with all of them it took longer than its 1000 seconds (CI run 57).
   The Godot test now compares the project, the home folder and the temporary folder before and after, on all three systems. On Windows a test ends the tool from outside and
   looks whether the game ends too.
 - **The commands of the readme** worked on 31 December 2026 with the Linux file of 0.2.15, as a user without rights and without a network: the build from source, the C++ example, a new
