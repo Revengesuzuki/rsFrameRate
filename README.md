@@ -183,7 +183,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.15
+- uses: Revengesuzuki/rsFrameRate@v0.2.16
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -192,7 +192,8 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 The step fails when a value depends on the frame rate or could not be checked, and
 the full report goes into the job summary. With `godot-version` the scenario
-doesn't need a `godot =` line.
+doesn't need a `godot =` line. [rsFrameRate-example](https://github.com/Revengesuzuki/rsFrameRate-example)
+uses it for a small C++ game and a small Godot project.
 
 ## How much difference is allowed
 

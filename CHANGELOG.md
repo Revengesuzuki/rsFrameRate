@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.16 - 31 December 2026
+
+- Two values with the same name in one line are refused now, and the report names them. Before, only the last one counted, so a difference in the first
+  one stayed hidden. In a Godot scenario `player = Player:position` next to `player.x = Player:speed` does that.
+- The tool works when it is started with stdin, stdout and stderr closed. The output of the game got lost then, and the answer was `NOT CHECKED`.
+
 ## 0.2.15 - 31 December 2026
 
 If you use an earlier version, please update, above all when the action checks pull requests from people you don't know.
