@@ -236,7 +236,8 @@ void findIn(const Config& all, Report& report, bool fixedSeeds, int& runs) {
 }  // namespace
 
 void findCauses(const Config& config, Report& report) {
-    if (config.engine != Config::Godot || !config.findScript) return;
+    // A scan does not show the scripts, and it may have hundreds of values.
+    if (config.engine != Config::Godot || !config.findScript || config.scan) return;
     int runs = 0;
     findIn(config, report, false, runs);
     findIn(config, report, true, runs);

@@ -30,7 +30,9 @@ public:
         const auto base = fs::temp_directory_path();
         for (int i = 0; i < 100; ++i) {
             path = base / ("rsframerate-" + std::to_string(random()));
-            if (fs::create_directory(path)) return;
+            if (!fs::create_directory(path)) continue;
+            fs::permissions(path, fs::perms::owner_all);  // what the game prints is nobody else's business
+            return;
         }
         throw std::runtime_error("can't create a temporary folder in " + base.string());
     }

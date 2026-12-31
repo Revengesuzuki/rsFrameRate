@@ -461,16 +461,26 @@ func _ready() -> void:
 func scripts(folder: String) -> Array:
 	return files(folder, "gd")
 
-func files(folder: String, kind: String) -> Array:
+# `inside` holds the real places of the folders around this one, because a link may lead back into one of them.
+func files(folder: String, kind: String, inside: Array = []) -> Array:
 	var found := []
 	if FileAccess.file_exists(folder.path_join(".gdignore")):
 		return found
+	if inside.is_empty():
+		inside = [ProjectSettings.globalize_path(folder).trim_suffix("/")]
+	var here := DirAccess.open(folder)
 	for file in DirAccess.get_files_at(folder):
 		if file.get_extension() == kind:
 			found.append(folder.path_join(file))
 	for next in DirAccess.get_directories_at(folder):
-		if not next.begins_with("."):
-			found.append_array(files(folder.path_join(next), kind))
+		if next.begins_with("."):
+			continue
+		var place: String = inside[-1].path_join(next)
+		if here != null and here.is_link(next):
+			var target := here.read_link(next).replace("\\", "/")
+			place = (target if target.is_absolute_path() else inside[-1].path_join(target)).simplify_path().trim_suffix("/")
+		if not inside.any(func(other: String): return (other + "/").begins_with(place + "/")):
+			found.append_array(files(folder.path_join(next), kind, inside + [place]))
 	return found
 )gd";
 

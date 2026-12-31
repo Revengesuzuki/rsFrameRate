@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -13,6 +14,8 @@
 
 #include <cwctype>
 #include <map>
+#include <mutex>
+#include <set>
 #include <thread>
 #else
 #include <fcntl.h>
@@ -302,11 +305,64 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
 
 #else
 
-void stopGamesOnSignals() {}
+namespace {
+
+std::mutex gamesLock;
+std::set<HANDLE> games;  // the jobs that hold them
+std::atomic<int> stopped{0};
+std::atomic<bool> playing{false};
+HANDLE cleaned = nullptr;  // an event for the end of Playing
+
+// Windows calls this on a thread of its own, for Ctrl+C, Ctrl+Break and when the console is closed.
+BOOL WINAPI onStop(DWORD event) {
+    if (!playing) return FALSE;
+    stopped = 1;
+    {
+        const std::lock_guard lock(gamesLock);
+        for (const HANDLE job : games) TerminateJobObject(job, 1);
+    }
+    // After a closed console the program ends as soon as this returns.
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) WaitForSingleObject(cleaned, 4000);
+    return TRUE;
+}
+
+// Keeps a game on the list while it runs.
+class Listed {
+public:
+    explicit Listed(HANDLE j) : job(j) {
+        const std::lock_guard lock(gamesLock);
+        games.insert(job);
+        if (stopped) TerminateJobObject(job, 1);  // it came before this one was on the list
+    }
+    ~Listed() {
+        const std::lock_guard lock(gamesLock);
+        games.erase(job);
+    }
+    Listed(const Listed&) = delete;
+    Listed& operator=(const Listed&) = delete;
+
+private:
+    HANDLE job;
+};
+
+}  // namespace
+
+void stopGamesOnSignals() {
+    cleaned = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    SetConsoleCtrlHandler(onStop, TRUE);
+}
 void openStandardStreams() {}
-int stopSignal() { return 0; }
-Playing::Playing() {}
-Playing::~Playing() {}
+int stopSignal() { return stopped; }
+Playing::Playing() { playing = true; }
+// Ends the way Ctrl+C would have ended it, now that the games and their files are gone.
+Playing::~Playing() {
+    playing = false;
+    if (stopped) {
+        SetEvent(cleaned);
+        std::fflush(nullptr);
+        ExitProcess(static_cast<UINT>(STATUS_CONTROL_C_EXIT));
+    }
+}
 
 namespace {
 
@@ -449,6 +505,7 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
         return result;
     }
     AssignProcessToJobObject(job, pi.hProcess);
+    std::optional<Listed> listed(job);
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     result.started = true;
@@ -470,6 +527,7 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
     reader.join();
     CloseHandle(readEnd);
     CloseHandle(pi.hProcess);
+    listed.reset();
     CloseHandle(job);
     result.exitCode = result.timedOut ? -1 : static_cast<int>(code);
     return result;
