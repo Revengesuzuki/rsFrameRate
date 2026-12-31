@@ -23,6 +23,16 @@ namespace fs = std::filesystem;
 namespace {
 
 int fake(const std::string& how, int fps) {
+#ifndef _WIN32
+    if (how == "no-news") {  // some programs start others with this signal ignored
+        signal(SIGCHLD, SIG_IGN);
+        execl(std::getenv("RSFR_TOOL"), "rsframerate", "test.rsfr", nullptr);
+    }
+    if (how == "late-crash") {
+        for (int n = 1; n <= fps; ++n) std::printf("rsfr t=%.6f frame=%d v=1\n", double(n) / fps, n);
+        return 9;
+    }
+#endif
     if (how == "crash") {
         std::puts("assertion failed: player != null");
         return 9;
@@ -66,12 +76,12 @@ struct Outcome {
 std::string tool, self, turret;
 fs::path dir;
 
-Outcome run(const std::string& scenario, const std::string& extra = "") {
+Outcome run(const std::string& scenario, const std::string& extra = "", const std::vector<std::pair<std::string, std::string>>& env = {}) {
     std::ofstream(dir / "test.rsfr") << "[run]\n" << scenario << "\n";
     std::vector<std::string> command{tool, "test.rsfr"};
     if (!extra.empty()) command = {tool, "--json", extra, "test.rsfr"};
     Outcome o;
-    const auto r = rsfr::runProcess(command, dir, {}, 60, [&](std::string_view l) {
+    const auto r = rsfr::runProcess(command, dir, env, 60, [&](std::string_view l) {
         o.text += std::string(l) + "\n";
     });
     o.code = r.exitCode;
@@ -184,6 +194,34 @@ int main(int argc, char** argv) {
 
     o = run("command = no-such-game-here {fps}");
     CHECK(o.code == 2 && has(o, "can't start no-such-game-here"));
+
+    // A name without a folder is only looked up in the PATH. A file next to the scenario, where the tool
+    // also starts here, needs ./ in front. That goes for a PATH with an empty or a relative folder too.
+    const std::string other = "another-game" + name.extension().string(), between = name.extension().empty() ? ":" : ";";
+    fs::copy_file(argv[2], dir / other, fs::copy_options::overwrite_existing);
+    for (const std::string& path : {(dir / folder).string(), between + ".", std::string()}) {
+        o = run("command = another-game {fps}", "", {{"PATH", path}});
+        CHECK(o.code == 2 && has(o, "can't start another-game: it is not in the PATH; write ./another-game"));
+    }
+    o = run("command = ./another-game {fps}");
+    CHECK(o.code == 0 && has(o, "4 same"));
+    fs::copy_file(argv[2], dir / folder / other, fs::copy_options::overwrite_existing);
+    for (const std::string& path : {(dir / folder).string(), between + "." + between + (dir / folder).string()}) {
+        fs::remove(dir / other);
+        std::ofstream(dir / other) << "not a program";
+        fs::permissions(dir / other, fs::perms::owner_all);
+        o = run("command = another-game {fps}", "", {{"PATH", path}});
+        CHECK(o.code == 0 && has(o, "4 same"));
+    }
+
+#ifndef _WIN32
+    // The exit code of the game counts, also when nobody asked for the news of its end.
+    std::ofstream(dir / "test.rsfr") << "[run]\ncommand = " + self + " --fake late-crash {fps}\n";
+    o = Outcome{};
+    rsfr::runProcess({fs::absolute(argv[0]).string(), "--fake", "no-news", "30"}, dir, {{"RSFR_TOOL", tool}}, 60,
+                     [&](std::string_view l) { o.text += std::string(l) + "\n"; });
+    CHECK(has(o, "exit code 9"));
+#endif
 
     fs::remove_all(dir);
     if (failures == 0) std::puts("ok");

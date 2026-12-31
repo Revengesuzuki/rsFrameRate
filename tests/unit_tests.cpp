@@ -535,6 +535,10 @@ void testUnreliableRuns() {
     }
     const auto w = compareRuns(c, endless);
     CHECK(w.exitCode() == 2 && w.count(Finding::Same) == 1 && has(asText(w), "NOT CHECKED  w: not a finite number at 240 FPS from 0.5 s on"));
+    // The distance between two very large numbers has to be a number too.
+    Recording large;
+    std::string error;
+    CHECK(readLine("rsfr t=0 frame=0 x=1.6e308 y=1e100", large, error) && large.notFinite.contains("x") && large.values.contains("y"));
     for (auto& r : endless) r.values.erase("w"), r.notFinite["w"] = 0;
     CHECK(compareRuns(c, endless).count(Finding::NotChecked) == 1);
 
@@ -1014,8 +1018,32 @@ void testTimeScales() {
     CHECK(movedChanges(c, tween).empty());
 }
 
+// Moments that are far apart, or so late that a frame more makes no difference, would keep the comparison busy forever.
+void testLongTimes() {
+    const Config c = basic();
+    const auto late = [](double t, double, double) { return t + (t > 1 ? 1.0 / 3 : 0); };
+    const auto text = [&](const std::vector<Recording>& runs) { return asText(compareRuns(c, runs)); };
+    auto gap = play(c, late);
+    for (auto& r : gap)
+        for (Series* s : {&r.frames, &r.values["v"]})
+            for (Sample& x : *s)
+                if (x.t > 1.5) {
+                    x.t += 1e6;
+                    if (s == &r.frames) x.v += 1e6 * r.rate;
+                }
+    CHECK(has(text(gap), "NOT CHECKED  30 FPS: more than 1000000 frames"));
+    auto early = play(c, late);
+    for (auto& r : early) r.values["v"].insert(r.values["v"].begin(), {-1e6, 0});
+    CHECK(has(text(early), "NOT CHECKED  30 FPS: more than 1000000 frames"));
+    Recording r;
+    std::string e;
+    CHECK(!readLine("rsfr t=1e15 frame=1 x=1", r, e) && has(e, "t is too large"));
+    CHECK(readLine("rsfr t=1798700000 frame=1 x=1", r, e));  // seconds since 1970
+}
+
 int main() {
     testLines();
+    testLongTimes();
     testRateProof();
     testConfig();
     testVerdicts();
