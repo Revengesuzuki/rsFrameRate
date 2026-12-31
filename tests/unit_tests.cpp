@@ -697,6 +697,35 @@ void testRandomNumbers() {
     CHECK(compareRuns(c, chance(still, 130, 100)).exitCode() == 1);
     CHECK(compareRuns(c, chance(deal(deal(little, 6, 40, 50), 7, 70, 90), 130, 128)).exitCode() == 1);
     CHECK(compareRuns(c, chance(deal(deal(fixed, 6, 50, 50), 7, 90, 90), 130, 128)).exitCode() == 1);
+    // Something is switched on once, so all runs end alike. When it always comes later at the slowest rate, the rate matters.
+    const auto once = [&](int count, double slowEarliest, double slowStep, double fastEarliest, double fastStep) {
+        const auto moment = [=](int rate, int k) {
+            return rate == 240 ? fastEarliest + fastStep * k : slowEarliest + slowStep * k;
+        };
+        auto runs = play(c, [](double, double, double) { return 0; });
+        addSeeds(c, runs, [](int, double) { return 0; });
+        runs = chance(runs, 0, 0, count);
+        for (auto& run : runs) {
+            const bool other = run.repeat >= kOtherSeeds && run.repeat < kMoreSeeds;
+            const int k = run.repeat < kMoreSeeds ? 0 : run.repeat - kMoreSeeds + 1;
+            for (auto& s : run.values["v"]) s.v = s.t > (other ? 0.05 : moment(run.rate, k)) ? 1 : 0;
+        }
+        return runs;
+    };
+    const auto sooner = compareRuns(c, once(7, 1.0, 0.1, 0.1, 0.02));
+    CHECK(sooner.exitCode() == 1 && sooner.findings.at(0).onset && sooner.findings.at(0).onset->runs == 8 && !sooner.findings.at(0).spread);
+    CHECK(has(asText(sooner), "8 runs with other random numbers it first changed after 1.43333 s at 30 FPS and\n    after 0.183333 s at 240 FPS"));
+    CHECK(has(asJson(sooner, "x"), "\"firstChange\":{\"runs\":8,\"rates\":[30,240],\"middle\":[1.4333333333333333,0.18333333333333332]}"));
+    CHECK(has(asText(compareRuns(c, once(7, 1.6, 0.2, 0.1, 0.02))), "not at all at 30 FPS"));
+    CHECK(compareRuns(c, once(6, 1.0, 0.1, 0.1, 0.02)).exitCode() == 2);      // seven are too few
+    CHECK(compareRuns(c, once(7, 0.1, 0.02, 1.0, 0.1)).exitCode() == 2);      // a chance does not come later
+    CHECK(compareRuns(c, once(7, 0.166, 0.1, 0.1, 0.1)).exitCode() == 2);     // two frames at 30 FPS
+    // Eight runs that only look like it ask for eight more, and those have to show it.
+    const auto unclear = once(7, 0.5, 0.2, 0.3, 0.1);
+    CHECK(compareRuns(c, unclear).exitCode() == 2 && runsMissing("v", c, unclear) == 8);
+    CHECK(runsMissing("v", c, once(7, 0.2, 0.1, 0.2, 0.1)) == 0 && runsMissing("v", c, once(15, 0.5, 0.2, 0.3, 0.1)) == 0);
+    CHECK(compareRuns(c, once(15, 0.5, 0.2, 0.3, 0.05)).exitCode() == 1);
+    CHECK(compareRuns(c, once(15, 0.2, 0.1, 0.1, 0.1)).exitCode() == 2);
     // How many numbers the game took is only told when it is more at higher rates.
     auto drawn = random;
     for (auto& run : drawn) run.drawn = 10 + run.rate;

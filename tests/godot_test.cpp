@@ -454,6 +454,23 @@ func _process(delta: float) -> void:
 	slip += 1.0 if bad else 60.0 * delta
 )";
 
+// And this one needs two short waits in a row.
+constexpr const char* kPair = R"(extends Node2D
+var way := 0.0
+var last := 0.0
+var speed := 0.0
+var wait := 0.2
+
+func _process(delta: float) -> void:
+	rotation = randf()
+	wait -= delta
+	if wait <= 0.0:
+		wait += 0.4
+		last = speed
+		speed = randf_range(0.0, 60.0)
+	way += 1.0 if last > 0.0 and last < 10.0 and speed < 10.0 else speed * delta
+)";
+
 // The same mistake with numbers that the tool can't replace.
 constexpr const char* kLoose = R"(extends Node2D
 var goal := 0.0
@@ -830,10 +847,16 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "chance.tscn") << oneNode("chance.gd");
     std::ofstream(dir / "sixth.gd") << kSixth;
     std::ofstream(dir / "sixth.tscn") << oneNode("sixth.gd");
+    std::ofstream(dir / "pair.gd") << kPair;
+    std::ofstream(dir / "pair.tscn") << oneNode("pair.gd");
     std::ofstream(dir / "slip.gd") << kSlip;
     std::ofstream(dir / "slip.tscn") << oneNode("slip.gd");
     std::ofstream(dir / "once.gd") << kOnce;
     std::ofstream(dir / "once.tscn") << oneNode("once.gd");
+    std::string rare = kOnce;
+    rare.replace(rare.find("0.08"), 4, "0.02");
+    std::ofstream(dir / "rare.gd") << rare;
+    std::ofstream(dir / "rare.tscn") << oneNode("rare.gd");
     std::ofstream(dir / "crowd.gd") << kCrowd;
     std::ofstream(dir / "count.gd") << "extends Node2D\nvar child_count := 7\n";
     std::ofstream(dir / "crowd.tscn") << "[gd_scene load_steps=3 format=3]\n"
@@ -1039,12 +1062,18 @@ int main(int argc, char** argv) {
     CHECK(scenario(two + "once.tscn\n[watch]\nawake = .:awake\ngoal = .:goal\n") == 2);
     CHECK(has("NOT CHECKED  awake: ") && has("SAME         goal"));
     if (failures) std::puts(output.c_str());
+    // A smaller chance comes much later at a slow rate, and the runs with other seeds show that.
+    CHECK(scenario("[run]\nengine = godot\nseconds = 2\njobs = 3\nrates = 30 240\nscene = res://rare.tscn\n[watch]\nawake = .:awake\ngoal = .:goal\n") == 1);
+    CHECK(has("DIFFERENT    awake\n") && has("other random numbers it first changed after ") && has("SAME         goal"));
+    if (failures) std::puts(output.c_str());
     // Two deals agree by luck, and more of them don't.
     CHECK(scenario(scene + "slip.tscn\n[watch]\nslip = .:slip\nwalk = .:walk\n") == 2);
     CHECK(has("NOT CHECKED  slip: it depends on random numbers, and with some of them on the frame rate too"));
     CHECK(has("SAME         walk (random numbers dealt again)"));
     // With this seed eight independent deals all missed it. Six of them share the range now.
     CHECK(scenario(two + "sixth.tscn\nseed = 2\n[watch]\nslip = .:slip\n") == 2);
+    // Two rare numbers in a row. Six deals with numbers that don't depend on each other missed that with this seed.
+    CHECK(scenario(two + "pair.tscn\nseed = 3\n[watch]\nway = .:way\n") == 2);
     if (failures) std::puts(output.c_str());
     CHECK(scenario(scene + "loose.tscn\n[watch]\nfigure = .:figure\n") == 2 && has("NOT CHECKED  figure: it depends on random numbers"));
     if (failures) std::puts(output.c_str());
