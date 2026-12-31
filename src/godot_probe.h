@@ -67,7 +67,7 @@ class Dealer extends RefCounted:
 	var taken := {}  # how often a place was asked in the last part
 	var frame := 0  # drawn frames so far
 	var moment := []  # what the numbers of this part of the frame go by
-	var asked := {}  # with deal -1: how often each place was asked in this part
+	var asked := {}  # how often each place was asked, with deal -1 in this part of the frame
 	var often := {}  # with deal -1: how many drawn frames in a row a place was asked, and the last one
 	var loose := []  # scripts with random numbers that could not be replaced
 	var left := RegEx.create_from_string("(?<!func |as RandomNumberGenerator\\)\\.)\\b(?:randf|randi|randf_range|randi_range|randfn|rand_weighted|pick_random|shuffle)\\s*\\(")
@@ -109,8 +109,9 @@ class Dealer extends RefCounted:
 		var key := [object.get_instance_id() if object != null else 0, place]
 		if held:
 			return still(object, place, key)
-		if deal < 0 and not is_often(key):
-			return spread_out(object, place, key)
+		var again := extra.get_slice(" ", 1).to_int()  # 0 in the first deals
+		if again > 0 and not is_often(key):
+			return spread_out(object, place, key, again)
 		if not numbers.has(key):
 			var own := RandomNumberGenerator.new()
 			own.seed = hash([deal, extra, name_of(object), place]) * 0x9E3779B97F4A7C1
@@ -118,13 +119,18 @@ class Dealer extends RefCounted:
 		return numbers[key]
 
 	# Independent numbers easily leave out the small part of the range in which a mistake shows. There are six such
-	# deals, and together they have one number from every sixth of the range for each question.
-	func spread_out(object: Object, place: String, key: Array) -> RandomNumberGenerator:
+	# deals, and together they have one number from every sixth of the range for each question. A mistake may need two rare
+	# numbers in a row, and so most numbers of a place come from the same sixth in the whole run.
+	func spread_out(object: Object, place: String, key: Array, again: int) -> RandomNumberGenerator:
 		var times: int = asked.get(key, 0)
 		asked[key] = times + 1
-		var sixth := posmod(hash([moment, name_of(object), place, times]) + extra.get_slice(" ", 1).to_int(), 6)
+		var where := [name_of(object), place]
+		# With the deals by place it is the first, second and so on question there, whenever it comes.
+		var question := [where, times] if deal > 0 else [where, times, moment]
+		var alone := posmod(hash(["alone", question]), 3) == 0
+		var sixth := posmod(hash(question if alone else where) + again, 6)
 		var own := RandomNumberGenerator.new()
-		var from := randi()
+		var from := hash([deal, extra, question]) if deal > 0 else randi()
 		for i in 1000:
 			var number := hash([from, i]) * 0x9E3779B97F4A7C1
 			own.seed = number
@@ -408,7 +414,8 @@ class Probe extends Node:
 		if dealer != null:
 			dealer.part += 1
 			dealer.moment = [part, number]
-			dealer.asked.clear()
+			if dealer.deal < 0:
+				dealer.asked.clear()
 			dealer.frame += int(part == "frame")
 			dealer.counted = not part in ["frame", "late", "read"]
 

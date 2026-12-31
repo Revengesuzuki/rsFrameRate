@@ -342,9 +342,9 @@ std::vector<Recording> runMoreDeals(const Config& config, int again, const std::
     return runs;
 }
 
-std::vector<Recording> runMoreSeeds(const Config& config, int count) {
+std::vector<Recording> runMoreSeeds(const Config& config, int first, int count) {
     std::vector<Recording> runs;
-    for (int k = 0; k < count; ++k)
+    for (int k = first; k < first + count; ++k)
         for (const int rate : {config.rates.front(), config.rates.back()}) runs.push_back(planned(rate, kMoreSeeds + k));
     play(config, runs);
     return runs;

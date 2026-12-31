@@ -31,7 +31,7 @@ std::vector<Recording> runDealt(const Config& config, int deal);
 // the reference rate. `again` is 0 or higher.
 std::vector<Recording> runMoreDeals(const Config& config, int again, const std::set<std::pair<int, int>>& deals);
 
-// `count` more runs with other seeds at the slowest and at the fastest rate.
-std::vector<Recording> runMoreSeeds(const Config& config, int count);
+// `count` more runs with other seeds at the slowest and at the fastest rate, from number `first` on.
+std::vector<Recording> runMoreSeeds(const Config& config, int first, int count);
 
 }  // namespace rsfr

@@ -141,11 +141,15 @@ Report judgeRuns(const Config& all, std::vector<Recording>& runs) {
             for (auto& r : runMoreDeals(config, again, deals)) runs.push_back(std::move(r));
             report = compareRuns(config, runs);
         }
-        int missing = 0;
-        for (const Finding& f : report.findings)
-            if (f.open) missing = std::max(missing, runsMissing(f.name, config, runs));
-        if (missing > 0 && !hung()) {
-            for (auto& r : runMoreSeeds(config, missing)) runs.push_back(std::move(r));
+        // Eight seeds, and for some values eight more.
+        for (int played = 0; !hung();) {
+            int missing = 0;
+            for (const Finding& f : report.findings)
+                if (f.open) missing = std::max(missing, runsMissing(f.name, config, runs));
+            // The second time only for all eight. A run with an error is not played again.
+            if (missing == 0 || played >= 2 * kSpreadRuns - 1 || (played > 0 && missing < kSpreadRuns)) break;
+            for (auto& r : runMoreSeeds(config, played, missing)) runs.push_back(std::move(r));
+            played += missing;
             report = compareRuns(config, runs);
         }
     }

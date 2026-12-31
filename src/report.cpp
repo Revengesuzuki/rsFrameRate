@@ -67,6 +67,12 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
                std::to_string(r.rates.front()) + " FPS and\n    " + range(s.low[1], s.high[1]) + " at " + std::to_string(r.rates.back()) +
                " FPS.\n    So the rate matters whatever the numbers are. A chance that is taken in every drawn\n    frame looks like that, however long a frame is.\n";
     }
+    if (f.onset) {
+        const auto when = [](const std::optional<double>& t) { return t ? "after " + word(*t) + " s" : std::string("not at all"); };
+        out += "    In " + std::to_string(f.onset->runs) + " runs with other random numbers it first changed " + when(f.onset->middle[0]) + " at " +
+               std::to_string(r.rates.front()) + " FPS and\n    " + when(f.onset->middle[1]) + " at " + std::to_string(r.rates.back()) +
+               " FPS, in the middle one of them.\n    A chance that is taken in every drawn frame looks like that: it comes true sooner when there are\n    more frames.\n";
+    }
     if (f.growth == Growth::Waits) {
         out += row("s for a step", words(f.changes));
         out += "    It changes in equal steps, and the time between two of them is up to one frame too\n"
@@ -310,6 +316,11 @@ std::string asJson(const Report& r, const std::string& scenario) {
             out += ",\"spread\":{\"runs\":" + std::to_string(s.runs) + ",\"rates\":[" + std::to_string(r.rates.front()) + "," +
                    std::to_string(r.rates.back()) + "],\"ended\":[[" + exact(s.low[0]) + "," + exact(s.high[0]) + "],[" +
                    exact(s.low[1]) + "," + exact(s.high[1]) + "]]}";
+        }
+        if (f.onset) {
+            const auto when = [](const std::optional<double>& t) { return t ? exact(*t) : std::string("null"); };
+            out += ",\"firstChange\":{\"runs\":" + std::to_string(f.onset->runs) + ",\"rates\":[" + std::to_string(r.rates.front()) + "," +
+                   std::to_string(r.rates.back()) + "],\"middle\":[" + when(f.onset->middle[0]) + "," + when(f.onset->middle[1]) + "]}";
         }
         if (f.held) out += ",\"randomNumbers\":\"held still\"";
         if (f.seedsFixed) out += ",\"seedsFixed\":true";

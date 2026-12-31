@@ -34,6 +34,12 @@ struct Spread {
 };
 constexpr int kSpreadRuns = 8;
 
+// When a value first left the one it began with, in the same runs. For something that is switched on once.
+struct Onset {
+    int runs = 0;  // at each of the two rates, kSpreadRuns or twice as many
+    std::optional<double> middle[2];  // nothing when most runs never got there
+};
+
 // How many more of them it takes to know that for `name`. 0 when there are enough.
 int runsMissing(const std::string& name, const Config& config, const std::vector<Recording>& runs);
 
@@ -67,6 +73,7 @@ struct Finding {
     bool held = false;    // for Different: also when every place in the scripts gives the same number every time
     bool open = false;    // more runs with other random numbers may show that the rate matters, or that it doesn't
     std::optional<Spread> spread;  // for Different: when the two ends of it don't touch
+    std::optional<Onset> onset;    // for Different: when it nearly always comes earlier at the fastest rate
     double lastSeen = 0;  // when no run reported it after this moment, otherwise 0
 
     // For Different: the earliest departure over all rates.

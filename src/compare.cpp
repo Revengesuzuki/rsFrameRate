@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -811,7 +812,7 @@ Spread spreadOf(const std::string& name, const Config& config, const std::vector
     for (const int side : {0, 1})
         for (const Recording& r : runs) {
             if (r.rate != (side ? config.rates.back() : config.rates.front()) || !r.error.empty()) continue;
-            if (r.repeat != 0 && (r.repeat < kMoreSeeds || r.repeat >= kMoreDeals)) continue;
+            if (r.repeat != 0 && (r.repeat < kMoreSeeds || r.repeat >= kMoreSeeds + kSpreadRuns - 1)) continue;
             const auto it = r.values.find(name);
             if (it == r.values.end() || it->second.empty()) continue;
             const double v = it->second.back().v;
@@ -828,6 +829,43 @@ Spread spreadOf(const std::string& name, const Config& config, const std::vector
 bool standsApart(const Spread& s, const Allowance& allow, double range) {
     const double gap = std::max(s.low[0] - s.high[1], s.low[1] - s.high[0]);
     return allow.period <= 0 && s.runs >= kSpreadRuns && gap > std::max({allow.amount, allow.percent / 100 * range, 1e-6 * std::abs(s.high[0]), 1e-6 * std::abs(s.high[1]), 1e-9});
+}
+
+// How many pairs of a slow and a fast run there are in which the fast one was not clearly earlier, with the first
+// `count` runs at each rate. Nothing when there are fewer of them.
+std::optional<int> notEarlier(const std::string& name, const Config& config, const std::vector<Recording>& runs, int count, Onset* out = nullptr) {
+    constexpr double kNever = std::numeric_limits<double>::infinity();
+    const double slack = config.allowanceFor(name).frames / config.rates.front();
+    std::vector<double> moments[2];
+    for (const int side : {0, 1}) {
+        for (int k = 0; k < count; ++k) {
+            const Recording* r = find(runs, side ? config.rates.back() : config.rates.front(), k == 0 ? 0 : kMoreSeeds + k - 1);
+            // In slow motion the allowed frames take longer.
+            if (!r || !r->error.empty() || !r->timeScales.empty()) return std::nullopt;
+            const auto it = r->values.find(name);
+            if (it == r->values.end() || it->second.empty()) return std::nullopt;
+            const Series& s = it->second;
+            const double v = s.front().v;
+            const auto at = std::find_if(s.begin(), s.end(), [&](const Sample& x) { return std::abs(x.v - v) > std::max(1e-9, 1e-6 * std::abs(v)); });
+            moments[side].push_back(at == s.end() ? kNever : at->t);
+        }
+        std::sort(moments[side].begin(), moments[side].end());
+        if (out && moments[side][count / 2] < kNever) out->middle[side] = moments[side][count / 2];
+    }
+    if (out) out->runs = count;
+    int pairs = 0;
+    for (const double slow : moments[0])
+        for (const double fast : moments[1]) pairs += !(fast < slow - slack);
+    return pairs;
+}
+
+// If the rate didn't matter, there would be so few of these pairs at most once in 2000 times (Mann and Whitney's test).
+std::optional<Onset> comesEarlier(const std::string& name, const Config& config, const std::vector<Recording>& runs) {
+    for (const auto& [count, most] : {std::pair{kSpreadRuns, 2}, std::pair{2 * kSpreadRuns, 43}}) {
+        Onset out;
+        if (const auto pairs = notEarlier(name, config, runs, count, &out); pairs && *pairs <= most) return out;
+    }
+    return std::nullopt;
 }
 
 // Can other random numbers change the value at all?
@@ -1016,28 +1054,32 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         // The fastest one, because it is the furthest from what the slow ones do.
         const int doubtful = f.differing.back();
         if (whenHeld == WhenHeld::Mixed || differsInMoreDeals(name, config, runs, until, *deal, doubtful)) {
+            f.onset = comesEarlier(name, config, runs);
             Finding unknown;
             unknown.name = name;
             unknown.random = unknown.open = true;
             unknown.reason = "it depends on random numbers, and with some of them on the frame rate too";
-            return unknown;
+            if (!f.onset) return unknown;
         }
-        Finding same;
-        same.name = name;
-        same.verdict = Finding::Same;
-        same.random = same.dealt = true;
-        same.deal = *deal;
-        same.doubtful = doubtful;
-        same.lastSeen = f.lastSeen;
-        return same;
+        if (!f.onset) {
+            Finding same;
+            same.name = name;
+            same.verdict = Finding::Same;
+            same.random = same.dealt = true;
+            same.deal = *deal;
+            same.doubtful = doubtful;
+            same.lastSeen = f.lastSeen;
+            return same;
+        }
     }
     const bool asMuch = explainedBySeeds(f, config, runs, series[0], series[0][ref], magnitude);
-    if (asMuch || changedBySeeds(name, config, runs, series[0][ref], magnitude)) {
+    if (!f.onset && (asMuch || changedBySeeds(name, config, runs, series[0][ref], magnitude))) {
         Finding held = f;
         const WhenHeld whenHeld = judgeHeld(held, config, runs, f.differing);
         if (asMuch && whenHeld == WhenHeld::Different) return held;
         const Spread spread = spreadOf(name, config, runs);
         if (whenHeld != WhenHeld::Different && standsApart(spread, allow, spanOf(series[0][ref]).size())) f.spread = spread;
+        else if (whenHeld != WhenHeld::Different && (f.onset = comesEarlier(name, config, runs))) f.open = false;
         else if (asMuch || (whenHeld == WhenHeld::Same && spread.runs >= kSpreadRuns)) {
             Finding unknown;
             unknown.name = name;
@@ -1046,7 +1088,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
                                     : "it depends on random numbers, and nothing shows that the frame rate matters too";
             return unknown;
         }
-        f.open = !f.spread && whenHeld != WhenHeld::Different;
+        f.open = !f.spread && !f.onset && whenHeld != WhenHeld::Different;
     }
     f.onlyAtStart = settledAtOnce(series[0], config);
     f.verdict = Finding::Different;
@@ -1055,7 +1097,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
         f.atEnd.push_back(s.back().v);
     }
     // How two runs with different numbers move apart says nothing.
-    if (!f.spread) measureGrowth(f, config, series[0], ref);
+    if (!f.spread && !f.onset) measureGrowth(f, config, series[0], ref);
     return f;
 }
 
@@ -1120,7 +1162,10 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
 }
 
 int runsMissing(const std::string& name, const Config& config, const std::vector<Recording>& runs) {
-    return std::max(0, kSpreadRuns - spreadOf(name, config, runs).runs);
+    if (const int left = kSpreadRuns - spreadOf(name, config, runs).runs; left > 0) return left;
+    // As few as this come up once in ten times. Then it is worth looking twice.
+    const auto pairs = notEarlier(name, config, runs, kSpreadRuns);
+    return pairs && *pairs <= 19 && !notEarlier(name, config, runs, 2 * kSpreadRuns) ? kSpreadRuns : 0;
 }
 
 int Report::count(Finding::Verdict v) const {
@@ -1201,7 +1246,7 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
         if (f.verdict != Finding::Different || f.held || vector.empty()) continue;
         for (const auto& other : report.findings)
             if ((other.verdict == Finding::NotChecked || other.random) && vectorOf(other.name) == vector) {
-                if (f.spread || judgeHeld(f, config, runs, f.differing) == WhenHeld::Different) break;
+                if (f.spread || f.onset || judgeHeld(f, config, runs, f.differing) == WhenHeld::Different) break;
                 Finding unknown;
                 unknown.name = f.name;
                 unknown.open = other.random;
