@@ -302,8 +302,11 @@ void play(const Config& config, std::vector<Recording>& runs) {
 void importProject(const std::string& godot, const fs::path& project, double timeout) {
     const Playing playing;
     const TempDir home;
+    auto env = userFolders(home.path);
+    // The editor may start other programs, such as Java, and they leave files in the temporary folder.
+    for (const char* name : {"TMPDIR", "TEMP", "TMP"}) env.emplace_back(name, home.path.string());
     Tail tail;
-    const auto r = runProcess({godot, "--headless", "--path", project.string(), "--import"}, project, userFolders(home.path), timeout,
+    const auto r = runProcess({godot, "--headless", "--path", project.string(), "--import"}, project, env, timeout,
                               [&](std::string_view line) { tail.add(line); });
     if (stopSignal()) throw std::runtime_error("stopped");
     // What a plugin of the editor does at the end is no reason to give up.
