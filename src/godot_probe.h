@@ -121,14 +121,17 @@ class Dealer extends RefCounted:
 
 	# Independent numbers easily leave out the small part of the range in which a mistake shows. In six deals together
 	# each question gets one number from every sixth of the range. A mistake may need two rare numbers in a row, and so in the first
-	# six all numbers of a place come from the same sixth. In the next six each question has a sixth of its own.
+	# six all numbers of a place come from the same sixth. In the next six each question has a sixth of its own. So has the ninth
+	# one in the same part of a frame, for a loop that waits for a number that is far from the last one.
 	func spread_out(object: Object, place: String, key: Array, again: int) -> RandomNumberGenerator:
 		var times: int = asked.get(key, 0)
 		asked[key] = times + 1
 		var where := [name_of(object), place]
 		# With the deals by place it is the first, second and so on question there, whenever it comes.
 		var question := [where, times] if deal > 0 else [where, times, moment]
-		var sixth := posmod(hash(question if again > 6 else where) + again, 6)
+		var last: Array = taken.get(key, [-1, 0])
+		taken[key] = [part, last[1] + 1 if last[0] == part else 0]
+		var sixth := posmod(hash(question if again > 6 or taken[key][1] >= 8 else where) + again, 6)
 		var list := seeds_of(sixth)
 		var own := RandomNumberGenerator.new()
 		own.seed = list[(hash([deal, extra, question]) if deal > 0 else randi()) % list.size()]

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "runner.h"
+#include "text.h"
 
 namespace fs = std::filesystem;
 
@@ -152,6 +153,17 @@ Report judgeRuns(const Config& all, std::vector<Recording>& runs) {
             played += missing;
             report = compareRuns(config, runs);
         }
+        // What was still open then stays open.
+        if (hung())
+            for (Finding& f : report.findings)
+                if (f.verdict == Finding::Different && f.open) {
+                    Finding unknown;
+                    unknown.name = f.name;
+                    unknown.random = unknown.open = true;
+                    unknown.reason = "with other random numbers a run did not end within " + word(config.timeout) + " s, so nothing shows that the frame rate matters";
+                    f = std::move(unknown);
+                }
+        sortFindings(config, report);
     }
     if (report.runsDisagree() && report.newSeeds.empty() && !report.clockedScale) {
         auto lines = randomLines((config.dir / config.project).lexically_normal());
