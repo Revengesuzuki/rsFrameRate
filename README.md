@@ -183,7 +183,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.13
+- uses: Revengesuzuki/rsFrameRate@v0.2.14
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -302,12 +302,14 @@ moved. `--json FILE` writes the same results for scripts.
   these are `DIFFERENT` with held numbers. For all of them the code explains it, and the difference is gone in copies in which
   that code runs in physics steps. 7 values in these games are `SAME` after the numbers were dealt again, but three of those
   differ in at least one of two copies with fixed numbers, so they are probably wrong. 17 still can't be checked.
-- 21 more Godot games in which 0.2.12 or this version without the six new deals says `SAME (random numbers dealt again)`. 0.2.12 said so about 27 values,
+- 21 more Godot games in which 0.2.12 or 0.2.13 without its six new deals says `SAME (random numbers dealt again)`. 0.2.12 said so about 27 values,
   and 6 of the 22 that could be judged were wrong in copies with fixed numbers. Version 0.2.13 says it about 10, and 2 of 9 were wrong.
-  So this answer is still the least certain one.
+  In 0.2.14 it takes twelve such deals instead of six, but that was mostly tried with made-up games. So this answer is still the least certain one.
 - 10 Godot games with a chance in every drawn frame, such as `if randf() > 0.9999` before a shot. In three of them the number of enemies or shots, or the score,
   is `DIFFERENT`, and not any more in copies that take the chance in physics steps. In the other seven the chance only switches something
-  or shakes it, and the values are `NOT CHECKED`.
+  or shakes it, and the values were `NOT CHECKED` with 0.2.13.
+- 25 Godot games that draw random numbers in `_process`, most of them used before, with version 0.2.14. Six values in four of them are `DIFFERENT` because something
+  is switched on sooner at a fast rate, and 0.2.13 gave up on those. All six are right: the difference is gone in copies that take the chance in physics steps.
 - 19 made-up games, most of them with 12 seeds each. In the 7 with a mistake all values were `DIFFERENT`, in the 12 without one none was.
 - 13 Godot games with a camera shake next to other random numbers. Of 16 values that should get an answer 11 get one now, and
   none got one with version 0.2.9. 9 of the 16 are from the games that this was built with.

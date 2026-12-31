@@ -1,12 +1,14 @@
 # Changelog
 
-## Not released yet
+## 0.2.14 - 31 December 2026
 
 - Something that a chance in every drawn frame switches on once can be `DIFFERENT` now, although all runs end alike. The tool compares when the value
   first changes, over 8 or 16 seeds at the slowest and the fastest rate. The report says when that was, and the JSON report has `firstChange`.
 - `SAME (random numbers dealt again)` was often wrong when a mistake needs two rare numbers in a row, such as two short waits. Before this answer the
   tool now takes twelve more deals instead of six. In half of them all numbers of a place come from the same part of the range.
 - The six deals gave whole numbers, such as `randi_range(1, 6)`, without covering their range. The ones by place did not cover any range.
+- When a run with other random numbers doesn't end within `timeout`, a value that these runs should have explained was reported as `DIFFERENT`. It is
+  `NOT CHECKED` now, with the reason.
 
 ## 0.2.13 - 31 December 2026
 
