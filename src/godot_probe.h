@@ -406,7 +406,7 @@ func inner_scripts(folder: String) -> Array:
 					found.append(v)
 	return found
 
-# Everything a script can count drawn frames with goes through RsFrameRateSteps.
+)gd" R"gd(# Everything a script can count drawn frames with goes through RsFrameRateSteps.
 func with_steps(text: String, path: String) -> String:
 	var lines := text.split("\n")
 	var head := RegEx.create_from_string("^(\\s*)func\\s+_process\\s*\\(\\s*(\\w+)[^)]*\\)\\s*(?:->\\s*\\w+\\s*)?:(.*)$")

@@ -113,6 +113,34 @@ private:
     std::atomic<pid_t>* place = nullptr;
 };
 
+#ifndef __linux__
+// Linux ends the game when this program is killed without a chance to do it. Elsewhere a second process looks after that.
+class Watcher {
+public:
+    explicit Watcher(pid_t game) {
+        const pid_t tool = getpid();
+        pid = fork();
+        if (pid != 0) return;
+        // Other threads may have held any lock when this began, so only plain system calls are allowed here.
+        setpgid(0, 0);
+        for (int fd = 0; fd < 1024; ++fd) close(fd);
+        while (getppid() == tool) usleep(200000);
+        kill(-game, SIGKILL);
+        _exit(0);
+    }
+    ~Watcher() {
+        if (pid <= 0) return;
+        kill(pid, SIGKILL);
+        while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+    }
+    Watcher(const Watcher&) = delete;
+    Watcher& operator=(const Watcher&) = delete;
+
+private:
+    pid_t pid;
+};
+#endif
+
 // The system would also look in the folder that the game starts in, when the PATH has an empty or a relative
 // entry. The files there belong to somebody's project.
 std::optional<std::string> findProgram(const std::string& name) {
@@ -251,6 +279,9 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
     }
     result.started = true;
     const Listed listed(pid);
+#ifndef __linux__
+    const Watcher watcher(pid);
+#endif
 
     LineSplitter lines(onLine);
     const auto deadline = Clock::now() + std::chrono::duration<double>(timeoutSeconds);
