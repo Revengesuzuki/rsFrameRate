@@ -109,6 +109,14 @@ int main(int argc, char** argv) {
     CHECK(o.code == 1 && has(o, "DIFFERENT    heading") && has(o, "DIFFERENT    health"));
     CHECK(has(o, "SAME         shots") && fs::file_size(dir / "out.json") > 100);
 
+    // --json takes the place of an older report or of an empty file, but not of a scenario.
+    CHECK(run("command = " + turret + " {fps}", "out.json").code == 0);
+    std::ofstream(dir / "none.json").close();
+    CHECK(run("command = " + turret + " {fps}", "none.json").code == 0 && fs::file_size(dir / "none.json") > 100);
+    std::ofstream(dir / "other.rsfr") << "[run]\n# mine\n";
+    o = run("command = " + turret + " {fps}", "other.rsfr");
+    CHECK(o.code == 2 && has(o, "other.rsfr is not a report of rsframerate") && fs::file_size(dir / "other.rsfr") < 20);
+
     o = run("command = " + self + " --fake crash {fps}");
     CHECK(o.code == 2 && has(o, "exit code 9") && has(o, "player != null"));
 
