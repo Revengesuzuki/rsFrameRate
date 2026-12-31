@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -14,6 +15,10 @@ namespace rsfr {
 
 // Of one run. A game that never ends would fill the memory otherwise.
 constexpr int kMostFrames = 1000000;
+// For the values of one run, in bytes. The runs that play one after the other share kMostBytesTogether.
+constexpr std::size_t kMostBytes = std::size_t{256} << 20, kMostBytesTogether = std::size_t{2} << 30;
+// Of a scenario, in bytes.
+constexpr std::size_t kLargestScenario = 1 << 20;
 // Seconds. From there on the time between two frames gets lost in the rounding.
 constexpr double kLatest = 1e10;
 // Beyond that a value counts as infinite, or the distance between two of them would be.

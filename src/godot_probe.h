@@ -591,10 +591,10 @@ class Probe extends Node:
 			return str(scene.get_path_to(node))
 		return str(node.get_path())
 
-	# Bones and nodes without a name of their own are left out, and everything below them.
+	# Bones and nodes without a name of their own are left out, and everything below them. A line break would end the line.
 	func is_named(node: Node) -> bool:
 		while node != null:
-			if node == self or node is PhysicalBone3D or str(node.name).begins_with("@"):
+			if node == self or node is PhysicalBone3D or str(node.name).begins_with("@") or "\n" in node.name:
 				return false
 			node = node.get_parent()
 		return true

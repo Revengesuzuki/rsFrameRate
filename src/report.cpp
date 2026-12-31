@@ -45,7 +45,7 @@ std::string randomNote(const Finding& f) {
 }
 
 void addDifferent(std::string& out, const Report& r, const Finding& f) {
-    out += "DIFFERENT    " + f.name + randomNote(f) + "\n";
+    out += "DIFFERENT    " + plain(f.name) + randomNote(f) + "\n";
     std::vector<std::string> rates;
     for (const int rate : r.rates) rates.push_back(std::to_string(rate) + " FPS");
     out += row("", rates);
@@ -105,7 +105,7 @@ void addDifferent(std::string& out, const Report& r, const Finding& f) {
         else
             out += "    So one thing went another way there, for example a hit or a collision.\n";
         if (!f.earlier.empty())
-            out += "    " + f.earlier + " was different before that, and this may only follow from it.\n";
+            out += "    Here " + plain(f.earlier) + " was different before that, and this may only follow from it.\n";
     } else if (f.inFrames) {
         out += "    From about " + times(f.from) + " s on it does the same at every rate for " + std::to_string(f.frames) +
                " drawn frames, however\n    long a frame is. That is what a fixed step or a fixed factor per frame looks like,\n"
@@ -198,7 +198,7 @@ std::vector<std::string> disagreementNote(const Report& r) {
     }
     if (r.newSeeds.empty()) {
         const auto add = [&](const std::vector<std::string>& lines) {
-            for (std::size_t i = 0; i < lines.size() && i < kMost; ++i) out.push_back(lines[i]);
+            for (std::size_t i = 0; i < lines.size() && i < kMost; ++i) out.push_back(plain(lines[i]));
             if (lines.size() > kMost) out.push_back("and " + std::to_string(lines.size() - kMost) + " more");
         };
         if (r.clockSeeds.empty() && r.generators.empty()) return out;
@@ -217,7 +217,7 @@ std::vector<std::string> disagreementNote(const Report& r) {
     out.push_back("Random numbers are the likely reason why two runs disagree:");
     for (std::size_t i = 0; i < r.newSeeds.size() && i < kMost; ++i)
         out.push_back(r.newSeeds[i].empty() ? "The game picks a new seed in every run, most likely with randomize()."
-                                            : r.newSeeds[i] + " starts from a new seed in every run.");
+                                            : plain(r.newSeeds[i]) + " starts from a new seed in every run.");
     if (r.newSeeds.size() > kMost) out.push_back("and " + std::to_string(r.newSeeds.size() - kMost) + " more");
     out.push_back(fixed ? again : "With a fixed seed the runs can be compared.");
     return out;
@@ -229,9 +229,9 @@ std::string asText(const Report& r) {
     for (const auto& f : r.findings) {
         switch (f.verdict) {
             case Finding::Different: addDifferent(out, r, f); break;
-            case Finding::NotChecked: out += "NOT CHECKED  " + f.name + (f.seedsFixed ? " (seeds fixed)" : "") + ": " + f.reason + "\n"; break;
-            case Finding::Same: out += "SAME         " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
-            case Finding::Still: out += "NEVER MOVED  " + f.name + lastSeen(f) + movedNote(r, f) + "\n"; break;
+            case Finding::NotChecked: out += "NOT CHECKED  " + plain(f.name) + (f.seedsFixed ? " (seeds fixed)" : "") + ": " + plain(f.reason, 1000) + "\n"; break;
+            case Finding::Same: out += "SAME         " + plain(f.name) + lastSeen(f) + movedNote(r, f) + "\n"; break;
+            case Finding::Still: out += "NEVER MOVED  " + plain(f.name) + lastSeen(f) + movedNote(r, f) + "\n"; break;
         }
     }
     addChanges(out, "scene", r, r.sceneChanges);
@@ -250,7 +250,7 @@ std::string asText(const Report& r) {
                "    every line that draws a random number gives the same one again and again. The numbers\n"
                "    above are from such a run.\n";
     for (const auto& name : r.reads)
-        out += "    Reading " + name + " takes random numbers, because its getter draws them. That shifts the\n"
+        out += "    Reading " + plain(name) + " takes random numbers, because its getter draws them. That shifts the\n"
                "    ones of the game, so leave it out of [watch].\n";
     if (!r.drawn.empty())
         out += "    The game took " + std::to_string(r.drawn.front()) + " global random numbers at " + std::to_string(r.rates.front()) +

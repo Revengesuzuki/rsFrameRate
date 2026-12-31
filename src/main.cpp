@@ -11,8 +11,14 @@
 #include "report.h"
 #include "runner.h"
 #include "scan.h"
+#include "text.h"
 
 namespace {
+
+constexpr std::size_t kLongPath = 10000;
+
+// GitHub takes a line that begins with :: for a command.
+std::string shown(const std::string& file) { return (file.starts_with("::") ? "./" : "") + rsfr::plain(file, kLongPath); }
 
 constexpr const char* kUsage =
     "usage: rsframerate [--json FILE] SCENARIO...\n"
@@ -30,7 +36,7 @@ int runScan(const std::string& file) {
         std::fputs(rsfr::scan(rsfr::loadConfig(file)).c_str(), stdout);
         return 0;
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "%s: %s\n", file.c_str(), e.what());
+        std::fprintf(stderr, "%s: %s\n", shown(file).c_str(), rsfr::plain(e.what(), kLongPath).c_str());
         return 2;
     }
 }
@@ -68,7 +74,7 @@ int main(int argc, char** argv) {
         }
         if (a == "--json" && i + 1 < argc) jsonFile = argv[++i];
         else if (a.starts_with("-")) {
-            std::fprintf(stderr, "unknown option %s\n\n%s", a.c_str(), kUsage);
+            std::fprintf(stderr, "unknown option %s\n\n%s", rsfr::plain(a).c_str(), kUsage);
             return 2;
         } else files.push_back(a);
     }
@@ -77,7 +83,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (!jsonFile.empty() && !mayReplace(jsonFile)) {
-        std::fprintf(stderr, "%s is not a report of rsframerate, so --json does not replace it\n", jsonFile.c_str());
+        std::fprintf(stderr, "%s is not a report of rsframerate, so --json does not replace it\n", shown(jsonFile).c_str());
         return 2;
     }
 
@@ -89,13 +95,13 @@ int main(int argc, char** argv) {
         try {
             const auto config = rsfr::loadConfig(file);
             for (const int r : config.rates) rates += " " + std::to_string(r);
-            std::printf("%s:%s FPS, two runs each, compared with %d FPS\n", file.c_str(),
+            std::printf("%s:%s FPS, two runs each, compared with %d FPS\n", shown(file).c_str(),
                         rates.c_str(), config.reference);
             std::fflush(stdout);
             auto runs = rsfr::runAll(config);
             report = rsfr::judge(config, runs);
         } catch (const std::exception& e) {
-            report.problems.push_back(file + ": " + e.what());
+            report.problems.push_back(rsfr::plain(file, kLongPath) + ": " + rsfr::plain(e.what(), kLongPath));
         }
         std::printf("%s\n", rsfr::asText(report).c_str());
         std::fflush(stdout);
@@ -107,7 +113,7 @@ int main(int argc, char** argv) {
         std::ofstream out(jsonFile, std::ios::binary);
         out << "[" << json << "]\n";
         if (!out.flush()) {
-            std::fprintf(stderr, "can't write %s\n", jsonFile.c_str());
+            std::fprintf(stderr, "can't write %s\n", rsfr::plain(jsonFile, kLongPath).c_str());
             unchecked = true;
         }
     }

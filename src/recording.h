@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "config.h"
+
 namespace rsfr {
 
 struct Sample {
@@ -52,6 +54,7 @@ struct Recording {
     std::set<std::string> reads;  // values that take random numbers when they are read
     std::set<std::string> loose;  // from kHeld on: scripts that still got random numbers from somewhere else
     int lines = 0;  // with values
+    std::size_t room = kMostBytes;  // for values, in bytes
     long long drawn = -1;  // how many global random numbers were used, if that is known
     std::vector<double> sceneChanges;  // when another scene or the same one again began
     std::vector<TimeScale> timeScales;  // what the game asked for

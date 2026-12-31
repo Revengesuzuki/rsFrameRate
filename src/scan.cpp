@@ -143,14 +143,14 @@ std::string scan(Config config) {
         const std::string name = shortName(c.path, used);
         if (different && !c.finding.atFirst.empty())
             out += "# at " + word(c.finding.at.t) + " s:" + numbers(c.finding.atFirst) + "\n";
-        out += name + " = " + c.path + "\n";
+        out += name + " = " + plain(c.path, 1000) + "\n";
         if (c.path.ends_with(":rotation")) angles += name + " = 1% radians\n";
     }
     for (const auto& [key, n] : hidden) {
         const auto like = std::find_if(moved.begin(), moved.end(), [&](const Candidate& c) {
             return c.group + (c.finding.verdict == Finding::Different ? "!" : "") == key;
         });
-        out += "# " + std::to_string(n) + " more like " + like->path + "\n";
+        out += "# " + std::to_string(n) + " more like " + plain(like->path, 1000) + "\n";
     }
     if (!angles.empty()) out += "\n[allow]\n" + angles;
     return out;

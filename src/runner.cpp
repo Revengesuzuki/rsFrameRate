@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <fstream>
 #include <random>
@@ -17,6 +18,9 @@ namespace fs = std::filesystem;
 
 namespace rsfr {
 namespace {
+
+// What the probe may write in one run, in bytes. That is more than kMostBytes of values take as text.
+constexpr std::uintmax_t kLargestOutput = std::uintmax_t{1} << 30;
 
 // A private folder that is removed at the end.
 class TempDir {
@@ -50,7 +54,7 @@ class Tail {
 public:
     void add(std::string_view line) {
         if (trim(line).empty()) return;
-        lines.emplace_back(line.substr(0, 300));
+        lines.push_back(plain(line));
         if (lines.size() > 5) lines.pop_front();
     }
     std::string text() const {
@@ -68,7 +72,7 @@ std::string outcome(const ProcessResult& r, const std::string& program, const fs
         std::error_code ignored;
         const bool here = program.find_first_of("/\\") == std::string::npos && !program.empty() &&
                           (fs::is_regular_file(dir / program, ignored) || fs::is_regular_file(dir / (program + ".exe"), ignored));
-        return "can't start " + program + ": " + r.error + (here ? "; write ./" + program + " for the one next to the scenario" : "");
+        return "can't start " + plain(program, 5000) + ": " + r.error + (here ? "; write ./" + plain(program) + " for the one next to the scenario" : "");
     }
     if (r.timedOut) return "still running after " + word(timeout) + " s";
     if (!r.error.empty()) return r.error;
@@ -92,6 +96,8 @@ void runCommand(const Config& c, Recording& run) {
     });
     run.error = outcome(r, command[0], c.dir, c.timeout);
     run.hung = r.timedOut;
+    if (!run.error.empty() || !bad.empty()) run.values.clear();  // nobody looks at them
+    for (auto& [name, series] : run.values) series.shrink_to_fit();
     if (r.timedOut && !bad.empty()) run.error += ", and " + bad;
     if (!run.error.empty() && r.started) run.error += tail.text();
     if (!run.error.empty()) return;
@@ -187,10 +193,13 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     bool done = false;
     std::string error, broken;
     std::map<std::string, std::string> paths;  // the short names a scan uses
-    std::ifstream in(output, std::ios::binary);
+    std::error_code ignored;
+    const auto written = fs::file_size(output, ignored);
+    const bool large = !ignored && written > kLargestOutput;
+    std::ifstream in(large ? fs::path() : output, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
         if (line == "done") done = true;
-        else if (line.starts_with("error ")) error = line.substr(6);
+        else if (line.starts_with("error ")) error = plain(line.substr(6));
         else if (line.starts_with("value ")) {
             const auto a = line.find('\t'), b = line.find('\t', a + 1);
             const std::string path = line.substr(b + 1);
@@ -218,7 +227,6 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     }
     // With many runs of a long scan these files get large.
     in.close();
-    std::error_code ignored;
     fs::remove(output, ignored);
     fs::remove_all(home, ignored);
     if (c.scan) {
@@ -232,6 +240,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     }
     if (!c.keep.empty()) std::erase_if(run.values, [&](const auto& v) { return !c.keep.contains(v.first); });
     for (auto& [name, series] : run.values) series.shrink_to_fit();
+    if (large) return void(run.error = "too many values for one run");
     if (!error.empty()) return void(run.error = error);
     // A crash while Godot quits is the game's own matter, everything was written before that. After any
     // other one the file may be cut in the middle of a line.
@@ -251,6 +260,7 @@ Recording planned(int rate, int repeat) {
 
 void play(const Config& config, std::vector<Recording>& runs) {
     const Playing playing;  // until the folder is gone
+    for (Recording& r : runs) r.room = std::min(kMostBytes, kMostBytesTogether / runs.size());
     const TempDir temp;
     if (config.engine == Config::Godot) {
         fs::path project = (config.dir / config.project).lexically_normal();
@@ -280,7 +290,7 @@ void play(const Config& config, std::vector<Recording>& runs) {
                 if (config.engine == Config::Godot) runGodot(config, temp.path, runs[i]);
                 else runCommand(config, runs[i]);
             } catch (const std::exception& e) {
-                runs[i].error = e.what();
+                runs[i].error = plain(e.what(), 5000);
             }
             if (runs[i].hung) hung = true;
         }
@@ -304,7 +314,7 @@ std::vector<Recording> runAll(const Config& config) {
     for (const auto& [name, path] : config.watch)
         if (std::all_of(runs.begin(), runs.end(), [&](const Recording& r) { return r.missing.contains(name); }))
             for (Recording& r : runs)
-                if (r.error.empty()) r.error = name + ": no node at '" + path + "'";
+                if (r.error.empty()) r.error = plain(name) + ": no node at '" + plain(path) + "'";
     return runs;
 }
 

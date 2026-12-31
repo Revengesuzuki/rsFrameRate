@@ -18,6 +18,9 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -139,7 +142,7 @@ Playing::~Playing() {
 void stopGamesOnSignals() {
     // The program that started this one may ignore the news of ended processes. Then nobody keeps their exit codes.
     ::signal(SIGCHLD, SIG_DFL);
-    for (const int signal : {SIGINT, SIGTERM, SIGHUP}) {
+    for (const int signal : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) {
         struct sigaction now {};
         // nohup and the background of a shell ignore some, and that has to stay so.
         if (sigaction(signal, nullptr, &now) != 0 || now.sa_handler == SIG_IGN) continue;
@@ -200,9 +203,15 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
     }
     for (const int fd : {out[0], out[1], fail[0], fail[1]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
 
+    [[maybe_unused]] const pid_t tool = getpid();
     const pid_t pid = fork();
     if (pid == 0) {
         setpgid(0, 0);
+#ifdef __linux__
+        // When this program is killed without a chance to end the game.
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != tool) _exit(127);
+#endif
         const int null = open("/dev/null", O_RDONLY);
         dup2(null, 0);
         dup2(out[1], 1);

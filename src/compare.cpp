@@ -31,38 +31,49 @@ Series unwrap(Series s, double period) {
     return s;
 }
 
-// Lowest and highest reference value between two moments.
-Span spanBetween(const Series& s, double from, double to) {
-    const double a = valueAt(s, from), b = valueAt(s, to);
-    Span r{std::min(a, b), std::max(a, b)};
-    auto it = std::lower_bound(s.begin(), s.end(), from,
-                               [](const Sample& x, double t) { return x.t < t; });
-    for (; it != s.end() && it->t <= to; ++it) {
-        r.low = std::min(r.low, it->v);
-        r.high = std::max(r.high, it->v);
-    }
-    return r;
-}
-
+// The lowest and the highest value of a series between two moments. There may be as many samples between them as
+// there are at all, so they are put together in a tree.
+//
 // The slower of two runs can miss the last moment before a jump, a stop or a
 // turn, or the first one after it: the event falls between its frames. So the
 // value may go on for `extra` seconds there, at the speed it had.
-void addMissedPeaks(const Series& s, double from, double to, double extra, Span& r) {
-    const std::size_t n = s.size();
-    // Change per second up to sample i.
-    auto speed = [&](std::size_t i) { return (s[i].v - s[i - 1].v) / (s[i].t - s[i - 1].t); };
-    // Two steps have to agree, otherwise the jump itself would count as speed.
-    auto steady = [](double a, double b) {
-        return a * b <= 0 ? 0.0 : std::abs(a) < std::abs(b) ? a : b;
-    };
-    auto breaks = [](double v, double next) { return std::abs(next - v) > std::abs(v) / 2; };
-    auto add = [&](double v) {
-        r.low = std::min(r.low, v);
-        r.high = std::max(r.high, v);
-    };
-    auto it = std::lower_bound(s.begin(), s.end(), from,
-                               [](const Sample& x, double t) { return x.t < t; });
-    for (auto i = static_cast<std::size_t>(it - s.begin()); i < n && s[i].t <= to; ++i) {
+class Stretches {
+public:
+    explicit Stretches(const Series& series, double extra = 0) : s(series), n(series.size()), tree(2 * n) {
+        for (std::size_t i = 0; i < n; ++i) tree[n + i] = around(i, extra);
+        for (std::size_t i = n; --i > 0;) tree[i] = both(tree[2 * i], tree[2 * i + 1]);
+    }
+    Span between(double from, double to) const {
+        const double a = valueAt(s, from), b = valueAt(s, to);
+        Span r{std::min(a, b), std::max(a, b)};
+        const auto first = std::partition_point(s.begin(), s.end(), [&](const Sample& x) { return x.t < from; });
+        const auto last = std::partition_point(first, s.end(), [&](const Sample& x) { return x.t <= to; });
+        auto low = n + static_cast<std::size_t>(first - s.begin()), high = n + static_cast<std::size_t>(last - s.begin());
+        for (; low < high; low /= 2, high /= 2) {
+            if (low % 2 == 1) r = both(r, tree[low++]);
+            if (high % 2 == 1) r = both(r, tree[--high]);
+        }
+        return r;
+    }
+
+private:
+    static Span both(const Span& a, const Span& b) { return {std::min(a.low, b.low), std::max(a.high, b.high)}; }
+
+    // Sample i, and what a slower run may have missed next to it.
+    Span around(std::size_t i, double extra) const {
+        Span r{s[i].v, s[i].v};
+        if (extra <= 0) return r;
+        // Change per second up to a sample.
+        const auto speed = [&](std::size_t k) { return (s[k].v - s[k - 1].v) / (s[k].t - s[k - 1].t); };
+        // Two steps have to agree, otherwise the jump itself would count as speed.
+        const auto steady = [](double a, double b) {
+            return a * b <= 0 ? 0.0 : std::abs(a) < std::abs(b) ? a : b;
+        };
+        const auto breaks = [](double v, double next) { return std::abs(next - v) > std::abs(v) / 2; };
+        const auto add = [&](double v) {
+            r.low = std::min(r.low, v);
+            r.high = std::max(r.high, v);
+        };
         if (i >= 2) {
             const double v = steady(speed(i), speed(i - 1));
             if (i + 1 == n || breaks(v, speed(i + 1))) add(s[i].v + v * extra);
@@ -71,8 +82,13 @@ void addMissedPeaks(const Series& s, double from, double to, double extra, Span&
             const double v = steady(speed(i + 1), speed(i + 2));
             if (i == 0 || breaks(v, speed(i))) add(s[i].v - v * extra);
         }
+        return r;
     }
-}
+
+    const Series& s;
+    std::size_t n;
+    std::vector<Span> tree;  // the samples are the second half, and each entry before them holds two others
+};
 
 // The moment `slack` seconds before or after `t`. In slow motion everything takes longer, and
 // so does a distance that is allowed at full speed. There it counts in the time of the game.
@@ -343,6 +359,7 @@ bool findSeveral(Finding& f, const Config& config, const std::vector<Series>& ru
         struct Stretch { double from, to, behind; std::size_t samples; };
         std::vector<Stretch> stretches;
         std::vector<double> all;
+        double sum = 0;  // of `all`
         std::size_t samples = 0;
         const auto close = [&](double from, double to) {
             if (all.size() < 4) return;
@@ -362,17 +379,15 @@ bool findSeveral(Finding& f, const Config& config, const std::vector<Series>& ru
             double distance = 0;
             for (int k = 0; k <= 8; ++k) distance += (valueAt(base, t + kNear * k / 8) - valueAt(runs[i], t + kNear * k / 8)) / 9;
             const double behind = distance / v;
-            double middle = behind;
-            if (!all.empty()) {
-                middle = 0;
-                for (const double b : all) middle += b / static_cast<double>(all.size());
-            }
+            const double middle = all.empty() ? behind : sum / static_cast<double>(all.size());
             if (last >= 0 && (t - last > frame + kSameMoment || std::abs(behind - middle) > 0.4 * frame)) {
                 close(from, last);
                 all.clear();
+                sum = 0;
             }
             if (all.empty()) from = t;
             all.push_back(behind);
+            sum += behind;
             last = t;
         }
         close(from, last);
@@ -632,9 +647,10 @@ double magnitudeOf(const std::string& name, const Recording& run) {
 double farthest(const Series& run, int runRate, const Series& ref, int refRate, const Allowance& allow) {
     const double slack = allow.frames / std::min(runRate, refRate);
     double most = 0;
+    const Stretches around(ref);
     for (const Sample& s : run) {
         if (s.t < ref.front().t || s.t > ref.back().t) continue;
-        const Span r = spanBetween(ref, s.t - slack, s.t + slack);
+        const Span r = around.between(s.t - slack, s.t + slack);
         double off = s.v - std::clamp(s.v, r.low, r.high);
         if (allow.period > 0) off = std::remainder(off, allow.period);
         most = std::max(most, std::abs(off));
@@ -1119,11 +1135,11 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
     const double length = ref.back().t - ref.front().t;
     const double until = ref.back().t - (length > 4 * slack ? slack : 0);
 
+    const Stretches around(ref, std::min(slack, frame));
     for (const Sample& s : run) {
         if (s.t < ref.front().t - kSameMoment || s.t > until + kSameMoment) continue;
         const double from = momentAround(s.t, slack, false, scales), to = momentAround(s.t, slack, true, scales);
-        Span r = spanBetween(ref, from, to);
-        addMissedPeaks(ref, from, to, std::min(slack, frame), r);
+        const Span r = around.between(from, to);
         double v = s.v;
         if (allow.period > 0) {
             const double middle = (r.low + r.high) / 2;
@@ -1241,11 +1257,14 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     }
     for (const auto& name : names) report.findings.push_back(check(name, config, runs, until));
     // When x can't be trusted, a difference in y says nothing either.
+    std::map<std::string, std::vector<std::size_t>> vectors;
+    for (std::size_t i = 0; i < report.findings.size(); ++i)
+        if (const std::string vector = vectorOf(report.findings[i].name); !vector.empty()) vectors[vector].push_back(i);
     for (auto& f : report.findings) {
         const std::string vector = vectorOf(f.name);
         if (f.verdict != Finding::Different || f.held || vector.empty()) continue;
-        for (const auto& other : report.findings)
-            if ((other.verdict == Finding::NotChecked || other.random) && vectorOf(other.name) == vector) {
+        for (const std::size_t i : vectors.at(vector))
+            if (const Finding& other = report.findings[i]; other.verdict == Finding::NotChecked || other.random) {
                 if (f.spread || f.onset || judgeHeld(f, config, runs, f.differing) == WhenHeld::Different) break;
                 Finding unknown;
                 unknown.name = f.name;
@@ -1267,9 +1286,8 @@ Report compareRuns(const Config& config, const std::vector<Recording>& runs) {
     // A setting for a value nobody reports is most likely a typo.
     for (const auto& [name, a] : config.allow) {
         if (name == "*") continue;
-        if (std::none_of(names.begin(), names.end(), [&](const std::string& n) {
-                return n == name || n.starts_with(name + ".");
-            })) {
+        const auto part = names.lower_bound(name + ".");
+        if (!names.contains(name) && (part == names.end() || !part->starts_with(name + "."))) {
             Finding f;
             f.name = name;
             f.reason = "listed under [allow] but never reported";

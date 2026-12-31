@@ -36,13 +36,13 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
     for (const auto& word : words) {
         const auto eq = word.rfind('=');
         if (eq == std::string::npos || eq == 0) {
-            error = "expected name=number, got '" + word + "'";
+            error = "expected name=number, got '" + plain(word) + "'";
             return false;
         }
         const std::string name = word.substr(0, eq);
         const std::string text = word.substr(eq + 1);
         if (!names.insert(name).second) {
-            error = "'" + name + "' is there twice";
+            error = "'" + plain(name) + "' is there twice";
             return false;
         }
         double v = 0;
@@ -53,7 +53,7 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
             broken.push_back(name);
             continue;
         } else {
-            error = "'" + text + "' is not a " + (isNotFinite(text) ? "finite " : "") + "number (" + name + ")";
+            error = "'" + plain(text) + "' is not a " + (isNotFinite(text) ? "finite " : "") + "number (" + plain(name) + ")";
             return false;
         }
         if (std::abs(v) > kLargest && name != "t" && name != "frame") {
@@ -87,10 +87,25 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
         error = "more than " + std::to_string(kMostFrames) + " lines";
         return false;
     }
+    // What a new name takes besides its own length, more or less.
+    constexpr std::size_t kEntry = 200;
+    const auto fits = [&](std::size_t bytes) {
+        if (bytes > into.room) {
+            error = "too many values for one run";
+            return false;
+        }
+        into.room -= bytes;
+        return true;
+    };
     if (frame && !add(into.frames, *frame)) return false;
-    for (const auto& [name, v] : found)
+    for (const auto& [name, v] : found) {
+        if (!fits(sizeof(Sample) + (into.values.contains(name) ? 0 : kEntry + name.size()))) return false;
         if (!add(into.values[name], v)) return false;
-    for (const auto& name : broken) into.notFinite.try_emplace(name, *t);
+    }
+    for (const auto& name : broken) {
+        if (!into.notFinite.contains(name) && !fits(kEntry + name.size())) return false;
+        into.notFinite.try_emplace(name, *t);
+    }
     return true;
 }
 

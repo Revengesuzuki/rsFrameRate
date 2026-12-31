@@ -25,11 +25,11 @@ double number(std::string_view s, int line) {
         const double below = number(rest, line);
         if (below == 0) fail(line, "division by zero");
         const double v = number(s.substr(0, slash), line) / below;
-        if (!std::isfinite(v)) fail(line, "'" + std::string(s) + "' is not a number");
+        if (!std::isfinite(v)) fail(line, "'" + plain(s) + "' is not a number");
         return v;
     }
     const auto v = toNumber(s);
-    if (!v) fail(line, "'" + std::string(s) + "' is not a number");
+    if (!v) fail(line, "'" + plain(s) + "' is not a number");
     return *v;
 }
 
@@ -42,7 +42,7 @@ double positive(std::string_view s, int line) {
 int whole(std::string_view s, int line, int low, int high) {
     const double v = number(s, line);
     if (v != std::floor(v) || v < low || v > high)
-        fail(line, "'" + std::string(s) + "' must be a whole number from " + std::to_string(low) +
+        fail(line, "'" + plain(s) + "' must be a whole number from " + std::to_string(low) +
                        " to " + std::to_string(high));
     return static_cast<int>(v);
 }
@@ -161,7 +161,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
             if (line.back() != ']') fail(lineNo, "missing ]");
             section = line.substr(1, line.size() - 2);
             if (section != "run" && section != "watch" && section != "input" && section != "allow")
-                fail(lineNo, "unknown section [" + section + "]");
+                fail(lineNo, "unknown section [" + plain(section) + "]");
             continue;
         }
 
@@ -170,10 +170,10 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         const std::string key{trim(line.substr(0, eq))};
         const std::string_view value = trim(line.substr(eq + 1));
         if (key.empty() || value.empty()) fail(lineNo, "expected 'name = value'");
-        if (section.empty()) fail(lineNo, "'" + key + "' is outside a section");
+        if (section.empty()) fail(lineNo, "'" + plain(key) + "' is outside a section");
         // Two actions can start at the same moment, so [input] may repeat a time.
         if (section != "input" && !seen.insert(section + "\n" + key).second)
-            fail(lineNo, "'" + key + "' is set twice");
+            fail(lineNo, "'" + plain(key) + "' is set twice");
 
         if (section == "run") set[key] = lineNo;
         if (section == "allow") {
@@ -182,7 +182,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
             if (value.find(':') == std::string_view::npos)
                 fail(lineNo, "expected node path:property, like Player:health");
             if (key.find_first_of(" \t") != std::string::npos || key == "t" || key == "frame")
-                fail(lineNo, "'" + key + "' can't be used as a value name");
+                fail(lineNo, "'" + plain(key) + "' can't be used as a value name");
             c.watch.emplace_back(key, value);
         } else if (section == "input") {
             const double t = number(key, lineNo);
@@ -218,7 +218,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
             c.seconds = positive(value, lineNo);
             boundaries.emplace_back(c.seconds, lineNo);
         } else if (key == "seed") c.seed = whole(value, lineNo, 0, 2147483647);
-        else fail(lineNo, "unknown setting '" + key + "'");
+        else fail(lineNo, "unknown setting '" + plain(key) + "'");
     }
 
     if (std::find(c.rates.begin(), c.rates.end(), c.reference) == c.rates.end()) {
@@ -256,10 +256,14 @@ Config loadConfig(const std::filesystem::path& file) {
     if (std::filesystem::is_directory(file)) throw ConfigError("that is a folder");
     std::ifstream in(file, std::ios::binary);
     if (!in) throw ConfigError("can't open the file");
-    std::ostringstream all;
-    all << in.rdbuf();
+    // A file such as /dev/zero has no end.
+    std::string all(kLargestScenario + 1, '\0');
+    in.read(all.data(), static_cast<std::streamsize>(all.size()));
+    if (in.bad()) throw ConfigError("can't read the file");
+    all.resize(static_cast<std::size_t>(in.gcount()));
+    if (all.size() > kLargestScenario) throw ConfigError("the file is larger than 1 MB");
     auto dir = std::filesystem::absolute(file).parent_path();
-    return parseConfig(all.str(), dir);
+    return parseConfig(all, dir);
 }
 
 }  // namespace rsfr

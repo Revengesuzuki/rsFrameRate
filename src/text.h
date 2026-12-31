@@ -53,6 +53,28 @@ inline bool isNotFinite(std::string_view s) {
     return end == low.c_str() + low.size() && !std::isfinite(v);
 }
 
+// Text that is not from this program, for one line of a message. Without line breaks nothing in it can look like a line of
+// its own, and without the codes for colours it can't change the terminal.
+inline std::string plain(std::string_view s, std::size_t most = 300) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (out.size() >= most) return out + "...";
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (c == 0x1b && i + 1 < s.size() && s[i + 1] == '[') {
+            const auto end = s.find_first_not_of("0123456789;:?<=>", i + 2);
+            if (end != std::string_view::npos && s[end] >= '@' && s[end] <= '~') {
+                i = end;
+                continue;
+            }
+        }
+        // The two bytes that begin with C2 up to 9F are control characters too.
+        const bool high = c == 0xc2 && i + 1 < s.size() && static_cast<unsigned char>(s[i + 1]) >= 0x80 && static_cast<unsigned char>(s[i + 1]) < 0xa0;
+        if (high) ++i;
+        out += c == '\t' ? ' ' : c < 0x20 || c == 0x7f || high ? '?' : s[i];
+    }
+    return out;
+}
+
 // Short form for messages.
 inline std::string word(double v) {
     char buf[64];
