@@ -1,6 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.12 is released, and 0.2.13 is on main. The repository is public.
+Last updated 31 December 2026. Version 0.2.13 is released. The repository is public.
 
 ## Done
 
@@ -26,12 +26,13 @@ Last updated 31 December 2026. Version 0.2.12 is released, and 0.2.13 is on main
 
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
-  that was repeated for 0.2.12, the sanitizers with GCC.
+  that was repeated for 0.2.13, the sanitizers with GCC.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.12: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 48 on commit c3d6fb6. MSVC takes no more than 16380 bytes in one
-  string, so the probe is in two pieces.
-- The published 0.2.12 files have the SHA-256 of the ones from that run, where each was unpacked
+  0.2.13: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 50 on commit c525c68. In run 49 the Godot tests took longer than 780 seconds on macOS. They
+  play fewer runs now and may take 1000. MSVC takes no more than 16380 bytes in one
+  string, so the probe is in several pieces.
+- The published 0.2.13 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
