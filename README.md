@@ -183,7 +183,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.16
+- uses: Revengesuzuki/rsFrameRate@v0.2.17
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -191,8 +191,11 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 ```
 
 The step fails when a value depends on the frame rate or could not be checked, and
-the full report goes into the job summary. With `godot-version` the scenario
-doesn't need a `godot =` line. [rsFrameRate-example](https://github.com/Revengesuzuki/rsFrameRate-example)
+the full report goes into the job summary. The permission `contents: read` is enough.
+With `godot-version` the scenario doesn't need a `godot =` line. The action then downloads that
+Godot from its releases on GitHub and imports the project, which writes the folder `.godot` and
+`.uid` and `.import` files into the checkout. Nothing else uses the network.
+[rsFrameRate-example](https://github.com/Revengesuzuki/rsFrameRate-example)
 uses it for a small C++ game and a small Godot project.
 
 ## How much difference is allowed
@@ -267,7 +270,8 @@ rate, for example because the node was freed. The rest of the run says nothing a
 
 Exit code 1 means something is different. 2 means something could not be checked,
 or no value moved at all. 0 means everything was compared and at least one value
-moved. `--json FILE` writes the same results for scripts. It replaces an older report, but no other file.
+moved. `--json FILE` writes the same results for scripts. It replaces an older report
+or an empty file, but no other one.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
@@ -345,6 +349,8 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
 - Slow motion that fades in or out asks for another time scale in every frame. Such changes
   can't be moved, and one physics step more or less before them can move a landing. While
   the game is slow, a difference that disappears again right after it is easy to miss.
+- A run with more than 1000000 lines or about 16 million numbers is not compared. Without that a game that prints without
+  end would fill the memory. With more than four rates it is fewer numbers.
 - One hit more or less can change the rest of a fight. Short scenarios with one
   thing to test are easier to read than a whole level.
 - A game that calls `randomize()` gets other numbers in every run, and so does every

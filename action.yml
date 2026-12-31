@@ -60,7 +60,16 @@ runs:
         if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$dir/bin"; else echo "$dir/bin"; fi >> "$GITHUB_PATH"
         cd "$GITHUB_WORKSPACE"
         if [ -f "$PROJECT/project.godot" ]; then
-          "$dir/bin/godot" --headless --path "$PROJECT" --import
+          # The import starts the editor. Its settings stay out of the home folder, and nothing it prints is a command.
+          mkdir "$dir/home"
+          stop="rsfr-$RANDOM$RANDOM$RANDOM$RANDOM"
+          echo "::stop-commands::$stop"
+          code=0
+          env HOME="$dir/home" XDG_DATA_HOME="$dir/home" XDG_CONFIG_HOME="$dir/home" XDG_CACHE_HOME="$dir/home" \
+            APPDATA="$dir/home" LOCALAPPDATA="$dir/home" "$dir/bin/godot" --headless --path "$PROJECT" --import || code=$?
+          echo
+          echo "::$stop::"
+          exit $code
         fi
 
     - name: Compare frame rates
@@ -72,7 +81,11 @@ runs:
         # shellcheck disable=SC2086  # several files and patterns are meant to split
         "$RUNNER_TEMP/rsfr/bin/rsframerate" $SCENARIOS > "$RUNNER_TEMP/rsfr.txt" 2>&1
         code=$?
+        # GitHub takes some lines for commands, and here they come from the game.
+        stop="rsfr-$RANDOM$RANDOM$RANDOM$RANDOM"
+        echo "::stop-commands::$stop"
         cat "$RUNNER_TEMP/rsfr.txt"
+        echo "::$stop::"
         {
           case $code in
             0) echo "### rsFrameRate: the same at every frame rate" ;;

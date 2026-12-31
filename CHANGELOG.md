@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.17 - 31 December 2026
+
+- The names of files and values and what a game prints can't look like a line of the report any more. A line break in them becomes `?`, and codes for
+  colours are left out. In the action nothing that comes from the game counts as a command for GitHub. A scenario called `::error::x.rsfr` made an error
+  message there.
+- A game that reports other names in every line, or very many, could fill the memory. A run now holds no more than 256 MB of values. A scenario may have
+  1 MB, so one that is a link to `/dev/zero` is refused.
+- Many lines within one frame kept the comparison busy for hours, and so did a long run that is always a little behind, or thousands of vectors with a part
+  that can't be compared. Now that takes seconds. The answers are the same.
+- The import in the action wrote the settings of the Godot editor, a key for test builds and a cache into the home folder. On a machine of your own that
+  could change an editor that you use. They go to the temporary folder of the job now.
+- On Linux the games also end when the tool itself is killed with `kill -9`, and on Linux and macOS when it is ended with Ctrl+\.
+- A scan leaves out nodes with a line break in their name.
+
 ## 0.2.16 - 31 December 2026
 
 - Two values with the same name in one line are refused now, and the report names them. Before, only the last one counted, so a difference in the first
