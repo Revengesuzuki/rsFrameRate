@@ -871,6 +871,48 @@ void testAngles() {
     CHECK(compareRuns(c, wrong).exitCode() == 1);
 }
 
+void testFarthest() {
+    Series ref, run;
+    for (int i = 0; i <= 60; ++i) {
+        ref.push_back({i / 60.0, i / 60.0});
+        run.push_back({i / 60.0, i / 60.0 + (i == 20 ? 0.5 : i == 40 ? -2 : 0)});
+    }
+    Allowance allow;
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    CHECK(near(firstDeparture(run, 60, ref, 60, allow)->t, 20 / 60.0));
+    const auto far = firstDeparture(run, 60, ref, 60, allow, 0, {}, true);
+    CHECK(far && near(far->t, 40 / 60.0) && far->value < far->nearest && !far->ended);
+    CHECK(!firstDeparture(ref, 60, ref, 60, allow, 0, {}, true));
+}
+
+void testScripts() {
+    const auto c = basic();
+    auto r = compareRuns(c, play(c, [](double, double, double v) { return v + 1; }));
+    CHECK(!has(asText(r), "cript") && !has(asJson(r, "x"), "\"search\""));
+    Finding& f = r.findings.at(0);
+    f.search = Finding::Found;
+    f.scripts = {{"res://a\nb.gd", {3, 4, 5, 6, 7}}};
+    CHECK(has(asText(r), "Look at this script:\n      res://a?b.gd, lines 3, 4, 5, 6 and more\n    When only it does"));
+    CHECK(has(asJson(r, "x"), "\"search\":\"found\",\"scripts\":[{\"file\":\"res://a\\u000ab.gd\",\"lines\":[3,4,5,6,7]}]"));
+    f.scripts = {{"res://a.gd", {3}}, {"res://b.gd", {8, 9}}};
+    CHECK(has(asText(r), "it takes all of them:\n      res://a.gd, line 3\n      res://b.gd, lines 8, 9\n    When only they do"));
+    f.search = Finding::Either;
+    CHECK(has(asText(r), "one of them may call the other") && has(asJson(r, "x"), "\"search\":\"either\""));
+    f.scripts.clear();
+    f.search = Finding::NotInScripts;
+    CHECK(has(asText(r), "No script is named, because it stays") && has(asJson(r, "x"), "\"search\":\"not in scripts\",\"scripts\":[]"));
+    f.search = Finding::NoScript;
+    CHECK(has(asText(r), "nothing shows which one it is"));
+    f.search = Finding::GaveUp;
+    CHECK(has(asText(r), "ended without an answer") && r.exitCode() == 1);
+
+    const std::string godot = "[run]\nengine = godot\nseconds = 1\n[watch]\na = A:b\n";
+    CHECK(parseConfig(godot, ".").findScript);
+    CHECK(!parseConfig("[run]\nfind_script = no\nengine = godot\nseconds = 1\n[watch]\na = A:b\n", ".").findScript);
+    CHECK(has(configError("[run]\nfind_script = maybe\nengine = godot\nseconds = 1\n"), "must be 'yes' or 'no'"));
+    CHECK(has(configError("[run]\ncommand = game {fps}\nfind_script = no\n"), "only works with engine = godot"));
+}
+
 void testJson() {
     CHECK(jsonString("a\"b\\\n") == "\"a\\\"b\\\\\\u000a\"");
     const auto c = basic();
@@ -1135,6 +1177,8 @@ int main() {
     testSometimes();
     testAngles();
     testJson();
+    testScripts();
+    testFarthest();
     if (failures == 0) std::puts("ok");
     return failures == 0 ? 0 : 1;
 }

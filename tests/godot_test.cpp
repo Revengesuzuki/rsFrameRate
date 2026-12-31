@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <sstream>
 #include <string>
 
 #include "check.h"
@@ -656,6 +658,128 @@ func _physics_process(delta: float) -> void:
 	position.x += speed * delta
 )";
 
+// Mistakes in several scripts, to see whether the right one is named.
+const std::vector<std::pair<std::string, std::string>> kCauses = {
+    {"a.gd", R"(extends Node
+var speed := 100.0
+func _process(_delta):
+	speed *= 0.99
+)"},
+    {"b.gd", R"(extends Node2D
+func _process(delta: float) -> void:
+	position.x += get_node("../A").speed * delta
+)"},
+    {"c.gd", R"(extends Node
+var n := 0
+func _process(_delta): n += 1
+)"},
+    {"base.gd", R"(extends Node
+var energy := 0.0
+func _process(delta: float) -> void:
+
+	# comment
+	energy += 0.1
+)"},
+    {"e.gd", R"(extends "res://base.gd"
+var own := 0.0
+func _process(delta: float) -> void:
+	super(delta)
+	own += delta
+)"},
+    {"f.gd", R"(extends Node
+var push := 0.0
+func _physics_process(_delta):
+	push += 10 * get_process_delta_time()
+)"},
+    {"g.gd", R"(extends Node
+var n := 0
+var m := 0
+var k := 0
+func _ready():
+	other()
+	while true:
+		await get_tree().process_frame
+		n += 1
+func other():
+	while true:
+		await get_tree().create_timer(0.05).timeout
+		m += 1
+func _process(_d):
+	if Engine.get_process_frames() % 7 == 0:
+		k += 1
+)"},
+    {"h.gd", R"(extends Node
+var sum := 0.0
+var t := 0
+func _physics_process(_delta):
+	sum = $"../C".n + $"../G".n * 3
+func _on_timer_timeout():
+	t += 1
+)"},
+    {"i.gd", R"(extends Node
+var flag := false
+func _process(_delta): flag = true
+)"},
+    {"j.gd", R"(extends Node
+var called := 0
+
+func _process(_delta):
+	if $"../Flag".flag:
+		$"../Flag".flag = false
+		called += 1
+)"},
+    {"it's 100%s $1.gd", R"(extends Node
+var odd := 0.0
+func _process(_delta):
+	odd += 0.1 + get_process_delta_time()
+)"},
+    {"main.tscn", R"([gd_scene load_steps=10 format=3]
+[ext_resource type="Script" path="res://it's 100%s $1.gd" id="10"]
+[ext_resource type="Script" path="res://i.gd" id="8"]
+[ext_resource type="Script" path="res://j.gd" id="9"]
+[ext_resource type="Script" path="res://a.gd" id="1"]
+[ext_resource type="Script" path="res://b.gd" id="2"]
+[ext_resource type="Script" path="res://c.gd" id="3"]
+[ext_resource type="Script" path="res://e.gd" id="4"]
+[ext_resource type="Script" path="res://f.gd" id="5"]
+[ext_resource type="Script" path="res://g.gd" id="6"]
+[ext_resource type="Script" path="res://h.gd" id="7"]
+[sub_resource type="GDScript" id="GDScript_1"]
+script/source = "extends Node
+var x := 0
+func _process(_delta):
+	x += 2
+"
+[node name="Main" type="Node2D"]
+[node name="A" type="Node" parent="."]
+script = ExtResource("1")
+[node name="B" type="Node2D" parent="."]
+script = ExtResource("2")
+[node name="C" type="Node" parent="."]
+script = ExtResource("3")
+[node name="E" type="Node" parent="."]
+script = ExtResource("4")
+[node name="F" type="Node" parent="."]
+script = ExtResource("5")
+[node name="G" type="Node" parent="."]
+script = ExtResource("6")
+[node name="H" type="Node" parent="."]
+script = ExtResource("7")
+[node name="I" type="Node" parent="."]
+script = SubResource("GDScript_1")
+[node name="Flag" type="Node" parent="."]
+script = ExtResource("8")
+[node name="J" type="Node" parent="."]
+script = ExtResource("9")
+[node name="K" type="Node" parent="."]
+script = ExtResource("10")
+[node name="T" type="Timer" parent="."]
+wait_time = 0.01
+autostart = true
+[connection signal="timeout" from="T" to="H" method="_on_timer_timeout"]
+)"},
+};
+
 std::string oneNode(const std::string& script) {
     return "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://" + script +
            "\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
@@ -960,6 +1084,15 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "spawner.tscn") << oneNode("spawner.gd");
     std::ofstream(dir / "enemies" / "late.gd") << kLate;
     std::ofstream(dir / "enemies" / "wave.gd") << kLate;
+    for (const std::string name : {"Probe", "Dealer", "Steps"})
+        std::ofstream(dir / (name + "_of_the_game.gd")) << "class_name " + name + "\nextends Node\n";
+    fs::create_directories(dir / "cause");
+    for (auto [name, text] : kCauses) {
+        for (std::size_t at = 0; (at = text.find("res://", at)) != std::string::npos; at += 12) text.insert(at + 6, "cause/");
+        if (name == "c.gd")  // as an editor on Windows writes it
+            for (std::size_t at = 0; (at = text.find('\n', at)) != std::string::npos; at += 2) text.insert(at, "\r");
+        std::ofstream(dir / "cause" / name, std::ios::binary) << text;
+    }
     std::ofstream(dir / "attack.gd") << kAttack;
     std::ofstream(dir / "attack.tscn") << oneNode("attack.gd");
 }
@@ -986,6 +1119,8 @@ int main(int argc, char** argv) {
     writeProject(dir);
     auto scenario = [&](std::string text) {
         text.insert(text.find('\n') + 1, "godot = " + std::string(godot) + "\n");
+        // The search costs many runs, so only the tests for it have it.
+        if (text.find("find_script") == std::string::npos) text.insert(text.find('\n') + 1, "find_script = no\n");
         std::ofstream(dir / "test.rsfr") << text;
         return run({tool, "test.rsfr"}, dir);
     };
@@ -1212,6 +1347,71 @@ int main(int argc, char** argv) {
                    "[watch]\nplayer = .:position\n") == 2);
     CHECK(has("30 FPS: the scene left before its first frame"));
     if (failures) std::puts(output.c_str());
+
+    // Which script is it? The answer is a set that takes the difference away, and only when the others don't.
+    CHECK(scenario("[run]\nengine = godot\nfind_script = yes\nseconds = 1\nrates = 60 240\nscene = res://cause/main.tscn\n"
+                   "[watch]\nspeed = A:speed\nb = B:position\nc = C:n\nenergy = E:energy\ncalled = J:called\nodd = K:odd\nown = E:own\npush = F:push\n"
+                   "frames = G:n\nwaits = G:m\ncount = G:k\nsum = H:sum\ntimer = H:t\ninner = I:x\n") == 1);
+    const auto part = [&](const std::string& name) {
+        const auto at = output.find("DIFFERENT    " + name + "\n");
+        if (at == std::string::npos) return std::string();
+        auto end = output.find("\nDIFFERENT ", at);
+        end = std::min({end, output.find("\nSAME ", at), output.find("\nNOT ", at), output.find("\nNEVER ", at)});
+        return output.substr(at, end - at);
+    };
+    const auto names = [&](const std::string& name, const std::string& scripts) {
+        const std::string shown = part(name);
+        const bool right = shown.find(scripts) != std::string::npos;
+        if (!right) std::puts(shown.c_str());
+        return right;
+    };
+    const std::string one = "Look at this script:\n      res://cause/", all = "    When only ";
+    CHECK(names("speed", one + "a.gd, line 3\n" + all) && names("b.x", one + "a.gd, line 3\n" + all));
+    CHECK(names("c", one + "c.gd, line 3\n" + all) && names("push", one + "f.gd, line 4\n" + all));
+    CHECK(names("frames", one + "g.gd, line 8\n" + all) && names("waits", one + "g.gd, line 12\n" + all));
+    CHECK(names("inner", one + "main.tscn::GDScript_1, line 3\n" + all));
+    CHECK(names("energy", one + "base.gd, line 3\n" + all));  // and not e.gd, which calls it with super()
+    CHECK(names("odd", one + "it's 100%s $1.gd, line 3\n" + all));
+    CHECK(names("called", "one of them may call the other:\n      res://cause/i.gd, line 3\n      res://cause/j.gd, line 4\n"));
+    CHECK(names("sum", "it takes all of them:\n      res://cause/c.gd, line 3\n      res://cause/g.gd, line 8\n" + all));
+    CHECK(names("timer", "No script is named, because it stays"));
+    CHECK(has("SAME         own"));
+    if (failures) std::puts(output.c_str());
+
+    // Nothing stays behind: not in the project with its .godot, not in the home folder and not in the temporary one.
+    const auto files = [](const fs::path& folder) {
+        std::map<std::string, std::string> listed;
+        for (const auto& e : fs::recursive_directory_iterator(folder)) {
+            std::ostringstream content;
+            if (e.is_regular_file()) content << std::ifstream(e.path(), std::ios::binary).rdbuf();
+            listed[e.path().lexically_relative(folder).generic_string()] =
+                std::to_string(static_cast<int>(e.status().permissions())) + (e.is_regular_file() ? " " + content.str() : " folder");
+        }
+        return listed;
+    };
+    const fs::path home = fs::temp_directory_path() / "rsframerate home", temp = fs::temp_directory_path() / "rsframerate temp";
+    for (const auto& folder : {home, temp}) {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+    }
+    std::vector<std::pair<std::string, std::string>> elsewhere;
+    for (const char* name : {"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}) elsewhere.emplace_back(name, home.string());
+    for (const char* name : {"TMPDIR", "TEMP", "TMP"}) elsewhere.emplace_back(name, temp.string());
+    std::ofstream(dir / "test.rsfr") << "[run]\nengine = godot\ngodot = " + std::string(godot) + "\nseconds = 0.5\nrates = 60 240\nscene = res://cause/main.tscn\n"
+                                        "[watch]\nspeed = A:speed\n";
+    const auto before = files(dir);
+    for (const std::vector<std::string>& command : {std::vector<std::string>{tool, "test.rsfr"}, {tool, "scan", "test.rsfr"}}) {
+        std::string printed;
+        rsfr::runProcess(command, dir, elsewhere, 240, [&](std::string_view l) { printed += std::string(l) + "\n"; });
+        CHECK(printed.find("speed") != std::string::npos);
+    }
+    CHECK(files(dir) == before && files(home).empty() && files(temp).empty());
+    for (const auto& [name, content] : files(home)) std::puts(("left in the home folder: " + name).c_str());
+    for (const auto& [name, content] : files(temp)) std::puts(("left in the temporary folder: " + name).c_str());
+    for (const auto& [name, content] : files(dir))
+        if (!before.contains(name) || before.at(name) != content) std::puts(("changed in the project: " + name).c_str());
+    fs::remove_all(home);
+    fs::remove_all(temp);
 
     // Seeds are fixed in autoloads too, and a method of the game with the same name is left alone.
     std::ofstream(dir / "early.gd") << kFate;

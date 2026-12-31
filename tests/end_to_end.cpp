@@ -10,7 +10,12 @@
 #include <string>
 #include <thread>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <signal.h>
 #include <unistd.h>
 #endif
@@ -37,7 +42,9 @@ int fake(const std::string& how, int fps) {
         std::puts("assertion failed: player != null");
         return 9;
     }
-#ifndef _WIN32
+#ifdef _WIN32
+    if (how == "hang") std::ofstream("hangs.txt") << GetCurrentProcessId();
+#else
     if (how == "hang") std::ofstream("hangs.txt") << getpid();
 #endif
     if (how == "endless")  // one line that never ends
@@ -180,7 +187,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // The game has to end together with the tool, and nothing stays in the temporary folder.
+    // The game has to end together with the tool, and nothing stays in the temporary folder. For Windows see below.
     std::vector<std::pair<std::string, std::string>> signals{{"TERM", "143"}};
 #ifdef __linux__
     signals.push_back({"KILL", "137"});  // nobody is left who could remove the folder
@@ -202,6 +209,28 @@ int main(int argc, char** argv) {
         if (sent != "KILL")
             for (const auto& e : fs::directory_iterator(dir)) CHECK(!e.path().filename().string().starts_with("rsframerate-"));
     }
+#endif
+
+#ifdef _WIN32
+    // The task manager ends the tool like this, and the game with it.
+    std::ofstream(dir / "test.rsfr") << "[run]\ncommand = " + self + " --fake hang {fps}\n";
+    fs::remove(dir / "hangs.txt");
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION info{};
+    std::wstring line = L"\"" + fs::path(tool).wstring() + L"\" test.rsfr";
+    CHECK(CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &startup, &info) != 0);
+    DWORD game = 0;
+    for (int i = 0; i < 100 && game == 0; ++i) {
+        Sleep(100);
+        std::ifstream(dir / "hangs.txt") >> game;
+    }
+    const HANDLE played = OpenProcess(SYNCHRONIZE, FALSE, game);
+    CHECK(game > 0 && played != nullptr);
+    TerminateProcess(info.hProcess, 1);
+    CHECK(played != nullptr && WaitForSingleObject(played, 5000) == WAIT_OBJECT_0);
+    for (const HANDLE h : {played, info.hProcess, info.hThread})
+        if (h) CloseHandle(h);
 #endif
 
     o = run("command = " + self + " --fake ignores-rate {fps}");
