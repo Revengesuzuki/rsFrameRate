@@ -32,6 +32,15 @@ constexpr int kHeld = kDealt + 6;
 constexpr int kMoreSeeds = 200;
 constexpr int kMoreDeals = 300;
 constexpr int kDealWays = 6;  // two deals for each of three ways
+constexpr int kStepped = 1000;
+constexpr int kSteppedHeld = 2000;
+
+// Scripts that do what belongs to a drawn frame only as often as the slowest rate draws one.
+struct Held {
+    std::set<std::string> scripts;  // a path, and maybe a tab and a line
+    bool others = false;            // all but those
+    auto operator<=>(const Held&) const = default;
+};
 
 // Everything one run of the game printed.
 struct Recording {
@@ -43,7 +52,8 @@ struct Recording {
     // two from kHeld on it gives the same number again and again. From kMoreSeeds on the runs have
     // other seeds, like those from kOtherSeeds on, but at the slowest and the fastest rate. From
     // kMoreDeals on they are deals like the first kDealWays, again and again with other numbers, but a place
-    // that draws in every drawn frame has numbers of its own in all of them.
+    // that draws in every drawn frame has numbers of its own in all of them. From kStepped on some scripts
+    // are held, see `held`, and from kSteppedHeld on every place gives the same random number again and again, too.
     int repeat = 0;
     int like = 0;    // for kMovedChanges: the slower rate whose scene and time scale changes this run takes over
     std::map<std::string, Series> values;
@@ -53,6 +63,8 @@ struct Recording {
     std::map<std::string, std::string> seeds;  // random generators, and what they started with
     std::set<std::string> reads;  // values that take random numbers when they are read
     std::set<std::string> loose;  // from kHeld on: scripts that still got random numbers from somewhere else
+    Held held;  // from kStepped on
+    std::map<std::string, std::set<int>> drawnFrames;  // from kStepped on: scripts that did something in drawn frames, and the lines
     int lines = 0;  // with values
     std::size_t room = kMostBytes;  // for values, in bytes
     long long drawn = -1;  // how many global random numbers were used, if that is known

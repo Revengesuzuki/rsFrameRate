@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 
+#include "cause.h"
 #include "runner.h"
 #include "text.h"
 
@@ -197,11 +198,13 @@ void addFixedSeeds(const Config& config, Report& report, const Report& fixed) {
 
 Report judge(const Config& config, std::vector<Recording>& runs) {
     Report report = judgeRuns(config, runs);
-    if (!report.runsDisagree() || (report.newSeeds.empty() && report.generators.empty())) return report;
-    Config fixed = config;
-    fixed.fixSeeds = true;
-    auto again = runAll(fixed);
-    addFixedSeeds(config, report, judgeRuns(fixed, again));
+    if (report.runsDisagree() && (!report.newSeeds.empty() || !report.generators.empty())) {
+        Config fixed = config;
+        fixed.fixSeeds = true;
+        auto again = runAll(fixed);
+        addFixedSeeds(config, report, judgeRuns(fixed, again));
+    }
+    findCauses(config, report);
     return report;
 }
 

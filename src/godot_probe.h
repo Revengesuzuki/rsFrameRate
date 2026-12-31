@@ -52,8 +52,92 @@ func _initialize() -> void:
 // With deal -1 that is only so for a place that draws in one drawn frame after the other.
 inline constexpr const char* kGodotScripts = R"gd(extends Node
 
-# Holds the random numbers of each place and object.
-class Dealer extends RefCounted:
+# Makes the scripts in `names` do everything that belongs to a drawn frame only as often as the slowest rate
+# draws one, and with its delta time. What they do in physics steps stays as it is.
+class RsFrameRateSteps extends RefCounted:
+	signal frame
+	var fps := 0
+	var slow := 0
+	var names := {}  # paths, or places as in `used`
+	var others := false  # all but those
+	var used := {}  # path, a tab and the line, for everything that a script did in a drawn frame
+	var running := false  # since the scene began
+	var n := 0  # drawn frames since then, with the one that is on its way
+	var turn := true  # is it one in which the held scripts do something?
+	var first := 0  # Engine.get_process_frames() at the beginning
+	var longer := {}  # for objects, the last frame in which they got the longer delta time
+	var timers := []
+
+	func holds(path: String, line: int) -> bool:
+		var place := "%s\t%d" % [path.replace("\n", "?").replace("\t", "?"), line]
+		used[place] = true
+		return (names.has(path) or names.has(place)) != others
+
+	func begin() -> void:
+		running = true
+		first = Engine.get_process_frames()
+
+	func next_frame() -> void:
+		if not running:
+			return
+		n += 1
+		turn = turns(n) > turns(n - 1)
+		if turn:
+			frame.emit()
+
+	func turns(frames: int) -> int:
+		return floori(float(frames) / fps * slow + 1e-4)
+
+	# For _process. Less than 0 when it has to wait for its turn.
+	func delta_for(object: Object, path: String, line: int, delta: float) -> float:
+		var hold := holds(path, line) and running
+		if hold and not turn:
+			return -1.0
+		var id := object.get_instance_id()
+		if longer.get(id, 0) == n:  # super() hands on what is already longer
+			return delta if hold else delta * slow / fps
+		if not hold:
+			return delta
+		longer[id] = n
+		return delta * fps / slow
+
+	func frame_time(path: String, line: int, delta: float) -> float:
+		return delta * fps / slow if holds(path, line) and running else delta
+
+	func frames(path: String, line: int, count: int) -> int:
+		return first + turns(n) if holds(path, line) and running else count
+
+	func frame_of(path: String, line: int, other):
+		return frame if holds(path, line) and other is Signal and other.get_object() is SceneTree else other
+
+	func timer(path: String, line: int, tree, seconds, always = true, in_physics = false, unscaled = false):
+		var made = tree.create_timer(seconds, always, in_physics, unscaled)
+		if holds(path, line) and tree is SceneTree and not in_physics:
+			timers.append({"timer": made, "left": float(seconds), "always": always, "unscaled": unscaled})
+		return made
+
+	# After the last _process and before Godot looks at the timers. Those of the held scripts go on
+	# by a long step at every turn, so that they end where they would at the slowest rate.
+	func move_timers(tree: SceneTree, delta: float) -> void:
+		if not running:
+			return
+		var on := []
+		for t in timers:
+			if tree.paused and not t.always:
+				on.append(t)
+				continue
+			var step := 1.0 / fps if t.unscaled else delta
+			if turn:
+				t.left -= 1.0 / slow if t.unscaled else delta * fps / slow
+			if t.left > 0.0:
+				t.timer.time_left = t.left + step
+				on.append(t)
+			else:
+				t.timer.time_left = 0.0
+		timers = on
+
+)gd" R"gd(# Holds the random numbers of each place and object.
+class RsFrameRateDealer extends RefCounted:
 	var deal := 0
 	var extra := ""  # makes other numbers for the same kind of deal
 	var names := {}
@@ -236,13 +320,26 @@ func _init() -> void:
 			changes["\\brandomize\\s*\\(\\s*\\)"] = "pass"
 	var deal := args[6].to_int()
 	if deal != 0:
-		var dealer := Dealer.new()
+		var dealer := RsFrameRateDealer.new()
 		dealer.deal = deal
 		dealer.extra = args[7]
 		Engine.set_meta("rsframerate", dealer)
 	var draw := RegEx.create_from_string("(?<![\\w.$%%])(?<!func )((?:\\w+\\.)*(?:%s)\\.)?" % ("|".join(own.keys()) if not own.is_empty() else "-") +
 		"(randf|randi|randf_range|randi_range|randfn|rand_weighted)\\s*\\(" +
 		"|\\.\\s*(pick_random)\\s*\\(\\s*\\)|(^\\s*|[:;]\\s*)([\\w.$\\[\\]]+)\\.(shuffle)\\s*\\(\\s*\\)")
+	var settings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	var inner := {}
+	if settings.steps != null:
+		var steps := RsFrameRateSteps.new()
+		steps.fps = int(settings.fps)
+		steps.slow = int(settings.slowest)
+		steps.others = settings.steps.others
+		for path in settings.steps.names:
+			steps.names[path] = true
+		Engine.set_meta("rsframerate_steps", steps)
+		for script in inner_scripts("res://"):
+			inner[script.resource_path] = script
+			texts[script.resource_path] = script.source_code
 	for path in texts:
 		var text: String = texts[path]
 		for pattern in changes:
@@ -251,9 +348,11 @@ func _init() -> void:
 			text = with_places(text, path, defined, draw)
 		if deal > 2 and Engine.get_meta("rsframerate").draws(text):
 			Engine.get_meta("rsframerate").loose.append(path)
+		if settings.steps != null:
+			text = with_steps(text, path)
 		if text == texts[path]:
 			continue
-		var script = load(path)
+		var script = inner[path] if inner.has(path) else load(path)
 		if not script is GDScript:
 			continue
 		script.source_code = text
@@ -279,7 +378,7 @@ func with_places(text: String, path: String, defined: Dictionary, draw: RegEx) -
 		var found := draw.search_all(line)
 		found.reverse()
 		for m in found:
-			var place := "%s, '%s:%d:%d')" % ["null" if fixed >= 0 else "self", path.c_escape().replace("'", "\\'"), i, m.get_start()]
+			var place := "%s, '%s:%d:%d')" % ["null" if fixed >= 0 else "self", path.c_escape(), i, m.get_start()]
 			var dealer := "Engine.get_meta('rsframerate').call("
 			var other := ""
 			if not m.get_string(2).is_empty() and (not defined.has(m.get_string(2)) or not m.get_string(1).is_empty()):
@@ -293,28 +392,93 @@ func with_places(text: String, path: String, defined: Dictionary, draw: RegEx) -
 		lines[i] = line
 	return "\n".join(lines)
 
+# Scripts that have no file of their own. Without changing them here a mistake there has no name.
+func inner_scripts(folder: String) -> Array:
+	var found := []
+	for file in files(folder, "tscn"):
+		if not 'type="GDScript"' in FileAccess.get_file_as_string(file):
+			continue
+		var packed = load(file)
+		if packed is PackedScene:
+			kept.append(packed)
+			for v in packed._bundled.get("variants", []):
+				if v is GDScript and "::" in v.resource_path:
+					found.append(v)
+	return found
+
+# Everything a script can count drawn frames with goes through RsFrameRateSteps.
+func with_steps(text: String, path: String) -> String:
+	var lines := text.split("\n")
+	var head := RegEx.create_from_string("^(\\s*)func\\s+_process\\s*\\(\\s*(\\w+)[^)]*\\)\\s*(?:->\\s*\\w+\\s*)?:(.*)$")
+	var up := RegEx.create_from_string("^super(?:\\s*\\.\\s*_process)?\\s*\\(")
+	var steps := "Engine.get_meta('rsframerate_steps').call("
+	var object := "((?:[\\w$%]+(?:\\(\\))?\\.)*"
+	var uses := [
+		["(?<![\\w.$%])" + object + "get_process_delta_time\\s*\\(\\s*\\))", "frame_time", ")"],
+		["(?<![\\w.$%])(Engine\\.get_(?:process_frames|frames_drawn)\\s*\\(\\s*\\))", "frames", ")"],
+		["(?<![\\w.$%])" + object.replace(")*", ")+") + "process_frame)\\b(?!\\s*\\()", "frame_of", ")"],
+		["(?<![\\w.$%])" + object.replace(")*", ")*?") + "[\\w]+(?:\\(\\))?)\\.create_timer\\s*\\(", "timer", ", "]]
+	var searches := []
+	for use in uses:
+		searches.append(RegEx.create_from_string(use[0]))
+	var gates := {}  # goes in front of these lines
+	for i in lines.size():
+		var place := "'%s', %d, " % [path.c_escape(), i + 1]
+		var line := lines[i]
+		if not line.strip_edges().begins_with("#"):
+			for k in uses.size():
+				line = searches[k].sub(line, "(".repeat(int(k < 3)) + steps + "'" + uses[k][1] + "', " + place.replace("$", "$$") + "$1" + uses[k][2] + ")".repeat(int(k < 3)), true)
+		var m := head.search(line)
+		if m != null:
+			var rest := m.get_string(3).strip_edges()
+			var gate := m.get_string(2) + " = " + steps + "'delta_for', self, " + place + m.get_string(2) + ")"
+			var stop := "if %s < 0.0: " % m.get_string(2) + "%sreturn"
+			if rest.is_empty() or rest.begins_with("#"):
+				for j in range(i + 1, lines.size()):
+					var bare := lines[j].strip_edges()
+					if not bare.is_empty() and not bare.begins_with("#"):
+						var space := lines[j].substr(0, lines[j].length() - lines[j].strip_edges(true, false).length())
+						# The script that this one extends has a mistake or not on its own, so it goes on.
+						var calls := ""
+						for k in range(j, lines.size()):
+							if not lines[k].strip_edges().is_empty() and not lines[k].begins_with(space):
+								break
+							if up.search(lines[k].trim_prefix(space)) != null:
+								calls = "super(get_process_delta_time()); "
+						gates[j] = space + gate + "\n" + space + stop % calls + "\n"
+						break
+			else:
+				var space := "\n" + m.get_string(1) + "\t"
+				line = line.substr(0, m.get_start(3)) + space + gate + space + stop % ("super(get_process_delta_time()); " if up.search(rest) != null else "") + space + rest
+		lines[i] = gates.get(i, "") + line
+	return "\n".join(lines)
+
 # The Engine would keep them for too long. Godot 4.3 then crashes when it quits.
 func _ready() -> void:
 	get_tree().root.set_meta("rsframerate_scripts", kept)
 	queue_free()
 
 func scripts(folder: String) -> Array:
+	return files(folder, "gd")
+
+func files(folder: String, kind: String) -> Array:
 	var found := []
 	if FileAccess.file_exists(folder.path_join(".gdignore")):
 		return found
 	for file in DirAccess.get_files_at(folder):
-		if file.get_extension() == "gd":
+		if file.get_extension() == kind:
 			found.append(folder.path_join(file))
 	for next in DirAccess.get_directories_at(folder):
 		if not next.begins_with("."):
-			found.append_array(scripts(folder.path_join(next)))
+			found.append_array(files(folder.path_join(next), kind))
 	return found
 )gd";
 
 // In two pieces, because MSVC takes no more than 16380 bytes in one.
 inline constexpr const char* kGodotProbe = R"gd(extends RefCounted
 
-class Probe extends Node:
+# A class of the game may have any short name, and two with the same one are an error.
+class RsFrameRateProbe extends Node:
 	var cfg: Dictionary
 	var out: FileAccess
 	var fps := 0
@@ -343,6 +507,7 @@ class Probe extends Node:
 	var late := 0  # with cfg.deal 3 and 4: frames so far in which something after the last _process drew numbers
 	var expected := -1  # the first number of that part, until it is over
 	var dealer: Object  # when places have numbers of their own, see kGodotScripts
+	var steps_of: Object  # when some scripts are held, see RsFrameRateSteps in kGodotScripts
 	var timers := {}  # with cfg.deal: how many timers had the same place in the tree
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
@@ -358,6 +523,8 @@ class Probe extends Node:
 	func _exit_tree() -> void:
 		if Engine.has_meta("rsframerate"):
 			Engine.remove_meta("rsframerate")
+		if steps_of != null:
+			Engine.remove_meta("rsframerate_steps")
 
 	func fail(text: String) -> void:
 		out.store_line("error " + text)
@@ -368,6 +535,9 @@ class Probe extends Node:
 	func start() -> void:
 		if Engine.get_version_info().hex < 0x040300:
 			fail("Godot 4.3 or newer is needed")
+			return
+		if OS.get_cmdline_user_args().size() > 4 and not get_tree().root.has_meta("rsframerate_scripts"):
+			fail("the scripts of the game could not be changed in memory")
 			return
 		var path: String = cfg.scene
 		if path.is_empty():
@@ -384,6 +554,9 @@ class Probe extends Node:
 		get_tree().change_scene_to_packed(packed)
 		if Engine.has_meta("rsframerate"):
 			dealer = Engine.get_meta("rsframerate")
+		if cfg.steps != null:
+			steps_of = Engine.get_meta("rsframerate_steps")
+			get_tree().process_frame.connect(steps_of.next_frame)
 		if cfg.deal > 6:
 			get_tree().node_added.connect(look_inside)
 		get_tree().node_added.connect(scene_added)
@@ -407,6 +580,8 @@ class Probe extends Node:
 			return
 		if n == 0:
 			Engine.physics_ticks_per_second = ticks
+			if steps_of != null:
+				steps_of.begin()
 			if cfg.deal > 6:
 				node.ready.connect(func(): dealer.held = true, CONNECT_ONE_SHOT)
 			return
@@ -751,6 +926,8 @@ class Probe extends Node:
 		n += 1
 		t += unscaled(delta)
 		scales = [Engine.time_scale]
+		if steps_of != null:
+			steps_of.move_timers(get_tree(), delta)
 		write_line()
 		if not is_processing():
 			return
@@ -764,6 +941,9 @@ class Probe extends Node:
 				for path in dealer.loose:
 					if used(path):
 						out.store_line("loose " + path)
+			if steps_of != null:
+				for place in steps_of.used:
+					out.store_line("step " + place)
 			out.store_line("done")
 			out.close()
 			get_tree().quit(0)
@@ -780,7 +960,7 @@ class Probe extends Node:
 func begin(tree: SceneTree) -> void:
 	var args := OS.get_cmdline_user_args()
 	var root := tree.root
-	var probe := Probe.new()
+	var probe := RsFrameRateProbe.new()
 	probe.name = "RsFrameRateProbe"
 	probe.cfg = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	probe.fps = int(probe.cfg.fps)

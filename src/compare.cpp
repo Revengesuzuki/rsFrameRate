@@ -1121,7 +1121,7 @@ Finding check(const std::string& name, const Config& config, const std::vector<R
 
 std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
                                         int refRate, const Allowance& allow, double magnitude,
-                                        const std::vector<TimeScale>& scales) {
+                                        const std::vector<TimeScale>& scales, bool farthest) {
     const double frame = 1.0 / std::min(runRate, refRate);
     const double slack = allow.frames * frame;
     // Floating point noise is never a finding.
@@ -1136,6 +1136,7 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
     const double until = ref.back().t - (length > 4 * slack ? slack : 0);
 
     const Stretches around(ref, std::min(slack, frame));
+    std::optional<Departure> far;
     for (const Sample& s : run) {
         if (s.t < ref.front().t - kSameMoment || s.t > until + kSameMoment) continue;
         const double from = momentAround(s.t, slack, false, scales), to = momentAround(s.t, slack, true, scales);
@@ -1146,7 +1147,9 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
             v = middle + std::remainder(v - middle, allow.period);
         }
         const double nearest = std::clamp(v, r.low, r.high);
-        if (std::abs(v - nearest) > allowed) return Departure{s.t, s.v, nearest, allowed, false};
+        if (std::abs(v - nearest) <= allowed) continue;
+        if (!farthest) return Departure{s.t, s.v, nearest, allowed, false};
+        if (!far || std::abs(v - nearest) > std::abs(far->value - far->nearest)) far = Departure{s.t, v, nearest, allowed, false};
     }
 
     // One frame more than the slack: the last frame of a run may or may not be printed.
@@ -1174,7 +1177,7 @@ std::optional<Departure> firstDeparture(const Series& run, int runRate, const Se
         const double t = std::max(run.front().t, ref.front().t);
         return Departure{t, valueAt(run, t), valueAt(ref, t), allowed, true};
     }
-    return std::nullopt;
+    return far;
 }
 
 int runsMissing(const std::string& name, const Config& config, const std::vector<Recording>& runs) {

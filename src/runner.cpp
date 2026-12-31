@@ -108,19 +108,21 @@ void runCommand(const Config& c, Recording& run) {
 }
 
 long long seedOf(const Config& c, const Recording& run) {
+    if (run.repeat >= kStepped) return c.seed;
     if (run.repeat >= kMoreSeeds && run.repeat < kMoreDeals) return c.seed + 4 + run.repeat - kMoreSeeds;
     return c.seed + (run.repeat < kOtherSeeds || run.repeat >= kDealt ? 0 : 1 + run.repeat - kOtherSeeds);
 }
 
 // 0 when the random numbers are not dealt.
 int dealOf(const Recording& run) {
+    if (run.repeat >= kStepped) return run.repeat < kSteppedHeld ? 0 : kHeld - kDealt + 1;
     if (run.repeat >= kMoreDeals) return (run.repeat - kMoreDeals) % kDealWays + 1;
     return run.repeat < kDealt || run.repeat >= kMoreSeeds ? 0 : run.repeat - kDealt + 1;
 }
 
 // Makes other numbers for the same kind of deal: the seed of the scenario, and how often it was dealt before.
 std::string extraOf(const Config& c, const Recording& run) {
-    return std::to_string(c.seed) + " " + std::to_string(run.repeat >= kMoreDeals ? (run.repeat - kMoreDeals) / kDealWays + 1 : 0);
+    return std::to_string(c.seed) + " " + std::to_string(run.repeat >= kMoreDeals && run.repeat < kStepped ? (run.repeat - kMoreDeals) / kDealWays + 1 : 0);
 }
 
 std::string probeSettings(const Config& c, const Recording& run) {
@@ -131,7 +133,14 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"scales\":[";
     for (std::size_t i = 0; i < run.timeScales.size(); ++i)
         s += std::string(i ? "," : "") + "[" + exact(run.timeScales[i].at) + "," + exact(run.timeScales[i].scale) + "]";
-    s += "],\"deal\":" + std::to_string(dealOf(run)) + ",\"extra\":" + jsonString(extraOf(c, run)) +
+    s += "],\"steps\":";
+    if (run.repeat < kStepped) s += "null";
+    else {
+        s += std::string("{\"others\":") + (run.held.others ? "true" : "false") + ",\"names\":[";
+        for (const auto& name : run.held.scripts) s += (s.back() == '[' ? "" : ",") + jsonString(name);
+        s += "]}";
+    }
+    s += ",\"deal\":" + std::to_string(dealOf(run)) + ",\"extra\":" + jsonString(extraOf(c, run)) +
          ",\"slowest\":" + std::to_string(c.rates.front()) + ",\"like\":" + std::to_string(run.like) + ",\"watch\":[";
     for (std::size_t i = 0; i < c.watch.size(); ++i)
         s += std::string(i ? "," : "") + "{\"name\":" + jsonString(c.watch[i].first) +
@@ -177,8 +186,8 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
         (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
     int places = std::max(0, dealOf(run) - (kDealtByPlace - kDealt));
-    if (places == 0 && run.repeat >= kMoreDeals) places = -1;
-    if (c.fixSeeds || places != 0) {
+    if (places == 0 && run.repeat >= kMoreDeals && run.repeat < kStepped) places = -1;
+    if (c.fixSeeds || places != 0 || run.repeat >= kStepped) {
         command.push_back((temp / "scripts.gd").string());
         command.push_back(c.fixSeeds ? "seeds" : "no seeds");
         command.push_back(std::to_string(places));
@@ -215,6 +224,10 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
         }
         else if (line.starts_with("reads ")) run.reads.insert(line.substr(6));
         else if (line.starts_with("loose ")) run.loose.insert(line.substr(6));
+        else if (line.starts_with("step ")) {
+            const auto tab = line.find('\t');
+            if (tab != std::string::npos) run.drawnFrames[line.substr(5, tab - 5)].insert(static_cast<int>(toNumber(line.substr(tab + 1)).value_or(0)));
+        }
         else if (line.starts_with("drawn ")) run.drawn = static_cast<long long>(toNumber(line.substr(6)).value_or(-1));
         else if (line.starts_with("seed ")) {
             const auto tab = line.find('\t');
@@ -354,6 +367,16 @@ std::vector<Recording> runMoreDeals(const Config& config, int again, const std::
     for (const auto& [deal, rate] : deals) all.insert({{deal, rate}, {deal, config.reference}});
     std::vector<Recording> runs;
     for (const auto& [deal, rate] : all) runs.push_back(planned(rate, kMoreDeals + again * kDealWays + deal));
+    play(config, runs);
+    return runs;
+}
+
+std::vector<Recording> runHeld(const Config& config, const std::vector<std::pair<int, Held>>& plays, bool sameNumbers) {
+    std::vector<Recording> runs;
+    for (const auto& [rate, held] : plays) {
+        runs.push_back(planned(rate, (sameNumbers ? kSteppedHeld : kStepped) + static_cast<int>(runs.size())));
+        runs.back().held = held;
+    }
     play(config, runs);
     return runs;
 }

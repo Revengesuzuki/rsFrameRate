@@ -21,11 +21,12 @@ struct Departure {
 
 // Checks every sample of `run` against `ref`. Both must not be empty.
 // `magnitude` is the size of the numbers the value was calculated with. `scales` are the
-// changes of the time scale in `ref`: in slow motion the allowed frames last longer.
+// changes of the time scale in `ref`: in slow motion the allowed frames last longer. With `farthest` it is
+// not the first departure but the one that goes farthest beyond what is allowed.
 std::optional<Departure> firstDeparture(const Series& run, int runRate, const Series& ref,
                                         int refRate, const Allowance& allow,
                                         double magnitude = 0,
-                                        const std::vector<TimeScale>& scales = {});
+                                        const std::vector<TimeScale>& scales = {}, bool farthest = false);
 
 // Where a value ended in several runs with other random numbers, at the slowest and at the fastest rate.
 struct Spread {
@@ -55,6 +56,12 @@ enum class Growth {
     Late,            // by no more than one frame earlier or later explains
     Once,            // by more than that
     OnceTimesDelta,  // the same, in proportion to the frame time
+};
+
+// A script that does something in drawn frames, and the lines where it does.
+struct Script {
+    std::string file;
+    std::vector<int> lines;
 };
 
 struct Finding {
@@ -97,6 +104,18 @@ struct Finding {
     double delay = 0;  // for Late: the time in which the value moves that far. For Several: how far behind each time
     std::vector<double> moments;  // for Several
     std::string earlier;  // for both: the first value that was different before it
+
+    // For Different in Godot: the smallest set of scripts that takes the difference away when they do what they
+    // do in drawn frames at the same moments at every rate. See cause.h.
+    std::vector<Script> scripts;
+    enum Search {
+        NotLooked,
+        NotInScripts,  // it stays when all of them do that
+        NoScript,      // it goes away, but nothing shows which ones matter
+        GaveUp,
+        Either,        // each of `scripts` is enough on its own
+        Found,
+    } search = NotLooked;
 };
 
 // A change of the scene or of the time scale that came at another moment than at the

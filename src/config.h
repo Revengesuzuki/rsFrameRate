@@ -61,6 +61,7 @@ struct Config {
     std::vector<std::pair<std::string, std::string>> watch;  // name, node path:property
     std::vector<InputEvent> input;
     bool scan = false;  // record everything instead of [watch]
+    bool findScript = true;  // look for the script behind a difference
     bool fixSeeds = false;  // new seeds in the game's scripts are the same in every run
     std::set<std::string> keep;  // when not empty, a run only holds these values. A scan has thousands
 

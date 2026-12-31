@@ -44,6 +44,35 @@ std::string randomNote(const Finding& f) {
     return " (seeds fixed" + (numbers.empty() ? "" : ", " + numbers) + ")";
 }
 
+std::string linesOf(const Script& s) {
+    std::string out = s.lines.size() > 1 ? "lines " : "line ";
+    for (std::size_t i = 0; i < s.lines.size() && i < 4; ++i) out += (i ? ", " : "") + std::to_string(s.lines[i]);
+    return out + (s.lines.size() > 4 ? " and more" : "");
+}
+
+void addScripts(std::string& out, const Report& r, const Finding& f) {
+    if (f.search == Finding::NotLooked) return;
+    const std::string slow = std::to_string(r.rates.front()) + " FPS";
+    const bool several = f.scripts.size() > 1;
+    if (f.search == Finding::Found)
+        out += several ? "    Look at these scripts, it takes all of them:\n" : "    Look at this script:\n";
+    if (f.search == Finding::Either) out += "    Look at these scripts, one of them may call the other:\n";
+    for (const Script& s : f.scripts) out += "      " + plain(s.file) + ", " + linesOf(s) + "\n";
+    if (f.search == Finding::Found)
+        out += "    When only " + std::string(several ? "they do" : "it does") + " that part as often as at " + slow +
+               ", the difference is gone. When only the others do, it stays.\n";
+    else if (f.search == Finding::Either)
+        out += "    When only one of them does that part as often as at " + slow + ", the difference is gone.\n";
+    else if (f.search == Finding::NotInScripts)
+        out += "    No script is named, because it stays when all scripts do their part in drawn frames as often as\n    at " + slow +
+               ". It may come from a Timer or an animation, or from something that is noticed a frame later.\n";
+    else if (f.search == Finding::NoScript)
+        out += "    It goes away when all scripts do their part in drawn frames as often as at " + slow +
+               ",\n    but nothing shows which one it is.\n";
+    else if (f.search == Finding::GaveUp)
+        out += "    The search for the script ended without an answer.\n";
+}
+
 void addDifferent(std::string& out, const Report& r, const Finding& f) {
     out += "DIFFERENT    " + plain(f.name) + randomNote(f) + "\n";
     std::vector<std::string> rates;
@@ -228,7 +257,10 @@ std::string asText(const Report& r) {
     for (const auto& p : r.problems) out += "NOT CHECKED  " + p + "\n";
     for (const auto& f : r.findings) {
         switch (f.verdict) {
-            case Finding::Different: addDifferent(out, r, f); break;
+            case Finding::Different:
+                addDifferent(out, r, f);
+                addScripts(out, r, f);
+                break;
             case Finding::NotChecked: out += "NOT CHECKED  " + plain(f.name) + (f.seedsFixed ? " (seeds fixed)" : "") + ": " + plain(f.reason, 1000) + "\n"; break;
             case Finding::Same: out += "SAME         " + plain(f.name) + lastSeen(f) + movedNote(r, f) + "\n"; break;
             case Finding::Still: out += "NEVER MOVED  " + plain(f.name) + lastSeen(f) + movedNote(r, f) + "\n"; break;
@@ -331,6 +363,17 @@ std::string asJson(const Report& r, const std::string& scenario) {
                    ",\"allowed\":" + exact(f.at.allowed) + ",\"stoppedReporting\":" +
                    (f.at.ended ? "true" : "false") + ",\"atTime\":" + list(f.atFirst) +
                    ",\"atEnd\":" + list(f.atEnd);
+            if (f.search != Finding::NotLooked) {
+                static constexpr const char* kNames[] = {"", "not in scripts", "unclear", "gave up", "either", "found"};
+                out += std::string(",\"search\":\"") + kNames[f.search] + "\"";
+                out += ",\"scripts\":[";
+                for (std::size_t k = 0; k < f.scripts.size(); ++k) {
+                    out += (k ? "," : "") + ("{\"file\":" + jsonString(f.scripts[k].file)) + ",\"lines\":[";
+                    for (std::size_t n = 0; n < f.scripts[k].lines.size(); ++n) out += (n ? "," : "") + std::to_string(f.scripts[k].lines[n]);
+                    out += "]}";
+                }
+                out += "]";
+            }
             if (f.growth == Growth::Waits) out += ",\"growth\":\"waits for frames\",\"changes\":" + list(f.changes);
             else if (f.growth == Growth::Shrinks) out += ",\"growth\":\"shrinks with frame time\"";
             else if (f.growth == Growth::Several)

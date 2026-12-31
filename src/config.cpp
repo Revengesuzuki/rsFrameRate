@@ -218,6 +218,10 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
             c.seconds = positive(value, lineNo);
             boundaries.emplace_back(c.seconds, lineNo);
         } else if (key == "seed") c.seed = whole(value, lineNo, 0, 2147483647);
+        else if (key == "find_script") {
+            if (value != "yes" && value != "no") fail(lineNo, "find_script must be 'yes' or 'no'");
+            c.findScript = value == "yes";
+        }
         else fail(lineNo, "unknown setting '" + plain(key) + "'");
     }
 
@@ -226,7 +230,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         c.reference = c.rates.front();
     }
     if (c.engine == Config::Command) {
-        for (const char* key : {"project", "godot", "scene", "seconds", "seed"})
+        for (const char* key : {"project", "godot", "scene", "seconds", "seed", "find_script"})
             if (const auto it = set.find(key); it != set.end())
                 fail(it->second, "'" + it->first + "' only works with engine = godot");
         if (c.command.empty()) throw ConfigError("[run] needs a command");

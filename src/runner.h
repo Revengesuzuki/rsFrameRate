@@ -31,6 +31,10 @@ std::vector<Recording> runDealt(const Config& config, int deal);
 // the reference rate. `again` is 0 or higher.
 std::vector<Recording> runMoreDeals(const Config& config, int again, const std::set<std::pair<int, int>>& deals);
 
+// One run for each of `plays`, a rate and the scripts that are held in it. With `sameNumbers` every place in the
+// scripts gives the same random number again and again.
+std::vector<Recording> runHeld(const Config& config, const std::vector<std::pair<int, Held>>& plays, bool sameNumbers);
+
 // `count` more runs with other seeds at the slowest and at the fastest rate, from number `first` on.
 std::vector<Recording> runMoreSeeds(const Config& config, int first, int count);
 
