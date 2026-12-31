@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -1050,7 +1051,73 @@ void testNamesTwice() {
     }
 }
 
+// A game or the name of a file can hold a line break or the codes that change the colours of a terminal. GitHub takes a
+// line that starts with ::error:: for a command.
+void testStrangeText() {
+    Report r;
+    r.rates = {30, 60};
+    r.reference = 60;
+    Finding f;
+    f.name = "a\x1b[31mb\n::error::c";
+    f.reason = "d\r::error::e";
+    f.runsDisagree = true;
+    r.findings.push_back(f);
+    r.generators = {"res://f\n::error::g.gd:1"};
+    f.verdict = Finding::Different;
+    f.growth = Growth::Once;
+    f.earlier = "::error::h";
+    f.atFirst = f.atEnd = {1, 2};
+    r.findings.push_back(f);
+    const std::string text = asText(r);
+    CHECK(text.find('\x1b') == std::string::npos && text.find('\r') == std::string::npos);
+    for (auto at = text.find("::error::"); at != std::string::npos; at = text.find("::error::", at + 1))
+        CHECK(!trim(text.substr(text.rfind('\n', at) + 1)).starts_with("::"));
+    CHECK(has(text, "ab?::error::c") && has(text, "res://f?::error::g.gd:1"));
+
+    Recording run;
+    std::string e;
+    CHECK(!readLine("rsfr t=1 frame=1 x=" + std::string(5000, 'y') + "\x1b[2J", run, e) && e.size() < 500 && e.find('\x1b') == std::string::npos);
+    CHECK(configError("[run]\n" + std::string(5000, 'y')).size() < 500);
+    CHECK(configError("[run]\n\x1b[2J = 1").find('\x1b') == std::string::npos);
+}
+
+// Every line has other names. A million of them would not fit into the memory.
+void testManyNames() {
+    Recording r;
+    std::string e;
+    bool fine = true;
+    for (int n = 1; fine && n <= 300; ++n) {
+        std::string line = "rsfr t=" + std::to_string(n) + " frame=" + std::to_string(n);
+        for (int i = 0; i < 100; ++i) line += " " + std::string(10000, 'x') + std::to_string(n * 100 + i) + (i % 2 ? "=1" : "=nan");
+        fine = readLine(line, r, e);
+    }
+    CHECK(!fine && has(e, "too many values"));
+}
+
+// Many lines within one frame, and many parts of vectors that can't be compared, took hours.
+void testCrowdedMoment() {
+    const auto start = std::chrono::steady_clock::now();
+    const Config c = basic("rates = 30 60\n");
+    auto runs = play(c, [](double t, double, double) { return t; });
+    for (auto& r : runs) {
+        Series s;
+        for (int i = 0; i < 200000; ++i) s.push_back({1e-3 + i * 1e-8, double(i % 7)});
+        for (const Sample& x : r.values["v"]) s.push_back({x.t + 1e-2, x.v});
+        r.values["v"] = s;
+        for (int i = 0; i < 20000; ++i) {
+            r.values["p" + std::to_string(i) + ".x"] = {{0.5, 0}, {1, r.rate == 30 ? 5.0 : 0.0}, {1.5, 1}};
+            r.notFinite["p" + std::to_string(i) + ".y"] = 1;
+        }
+    }
+    const Report report = compareRuns(c, runs);
+    CHECK(report.count(Finding::Same) == 1 && report.count(Finding::NotChecked) == 40000);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(20));
+}
+
 int main() {
+    testStrangeText();
+    testManyNames();
+    testCrowdedMoment();
     testLines();
     testLongTimes();
     testNamesTwice();

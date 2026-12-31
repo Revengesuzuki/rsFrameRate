@@ -163,20 +163,45 @@ int main(int argc, char** argv) {
     CHECK(o.code == 2 && has(o, "that is a folder"));
     o = direct("nothing.rsfr");
     CHECK(o.code == 2 && has(o, "can't open the file"));
+    std::ofstream(dir / "large.rsfr") << "[run]\ncommand = " + turret + " {fps}\n#" << std::string(2 << 20, 'x');
+    o = direct("large.rsfr");
+    CHECK(o.code == 2 && has(o, "larger than 1 MB"));
 
 #ifndef _WIN32
+    // GitHub takes a line that starts with ::error:: for a command, whoever wrote it.
+    for (const std::string& file : {std::string("::error::a.rsfr"), std::string("b\n::error::c\x1b[31m.rsfr")}) {
+        for (const std::string& what : {"[run]\ncommand = " + turret + " {fps}\n", std::string("[run]\n::error::d")}) {
+            std::ofstream(dir / file) << what;
+            o = direct(file);
+            Outcome scan;
+            rsfr::runProcess({tool, "scan", file}, dir, {}, 60, [&](std::string_view l) { scan.text += std::string(l) + "\n"; });
+            o.text += scan.text;
+            CHECK(has(o, "::error::") && !o.text.starts_with("::") && o.text.find("\n::") == std::string::npos && o.text.find('\x1b') == std::string::npos);
+        }
+    }
+
     // The game has to end together with the tool, and nothing stays in the temporary folder.
-    std::ofstream(dir / "test.rsfr") << "[run]\njobs = 2\ncommand = " + self + " --fake hang {fps}\n";
-    fs::remove(dir / "hangs.txt");
-    o = Outcome{};
-    rsfr::runProcess({"/bin/sh", "-c", "\"" + tool + "\" test.rsfr & sleep 1; kill -TERM $!; wait $!; echo code $?"}, dir,
-                     {{"TMPDIR", dir.string()}}, 20, [&](std::string_view l) { o.text += std::string(l) + "\n"; });
-    CHECK(has(o, "code 143"));
-    int game = 0;
-    std::ifstream(dir / "hangs.txt") >> game;
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    CHECK(game > 0 && kill(game, 0) != 0);
-    for (const auto& e : fs::directory_iterator(dir)) CHECK(!e.path().filename().string().starts_with("rsframerate-"));
+    std::vector<std::pair<std::string, std::string>> signals{{"TERM", "143"}};
+#ifdef __linux__
+    signals.push_back({"KILL", "137"});  // nobody is left who could remove the folder
+#endif
+    for (const auto& [sent, code] : signals) {
+        std::ofstream(dir / "test.rsfr") << "[run]\njobs = 2\ncommand = " + self + " --fake hang {fps}\n";
+        fs::remove(dir / "hangs.txt");
+        o = Outcome{};
+        rsfr::runProcess({"/bin/sh", "-c", "\"" + tool + "\" test.rsfr & sleep 1; kill -" + sent + " $!; wait $!; echo code $?; exec sleep 0.3"}, dir,
+                         {{"TMPDIR", dir.string()}}, 20, [&](std::string_view l) { o.text += std::string(l) + "\n"; });
+        CHECK(has(o, "code " + code));
+        int game = 0;
+        std::ifstream(dir / "hangs.txt") >> game;
+        // Without a parent its entry may stay for a while.
+        std::string state;
+        std::getline(std::ifstream("/proc/" + std::to_string(game) + "/stat"), state);
+        CHECK(game > 0 && (kill(game, 0) != 0 || state.find(") Z") != std::string::npos));
+        if (game > 0) kill(game, SIGKILL);
+        if (sent != "KILL")
+            for (const auto& e : fs::directory_iterator(dir)) CHECK(!e.path().filename().string().starts_with("rsframerate-"));
+    }
 #endif
 
     o = run("command = " + self + " --fake ignores-rate {fps}");
