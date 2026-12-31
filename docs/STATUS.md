@@ -1,6 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.16 is released. The repository is public.
+Last updated 31 December 2026. Version 0.2.17 is released. The repository is public.
 
 ## Done
 
@@ -27,12 +27,12 @@ Last updated 31 December 2026. Version 0.2.16 is released. The repository is pub
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
   that was repeated for 0.2.14, the sanitizers with GCC. With Godot 4.5 the Linux program from that release was used.
-  For 0.2.16 it was Godot 4.8 only, also with the sanitizers, and Clang.
+  For 0.2.17 it was Godot 4.8 only, also with the sanitizers, and Clang.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  0.2.16: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 55 on commit 62f9d23. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
+  0.2.17: all three test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 56 on commit cfe5993. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
-- The published 0.2.16 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 0.2.17 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -106,10 +106,10 @@ exceptions. The delay in the JSON report got its test afterwards. The folder nam
 Windows are in the end-to-end test, which passes there, but the failure before was only
 read from the code.
 
-### Full audits before 3.0.0
+### Full audits
 
 Each one reads every file in `src/`, `action.yml` and the readme against the program, and tries broken, empty, very large and hostile
-input with the sanitizers. Version 3.0.0 needs two in a row without a finding.
+input with the sanitizers. Versions 1.0.0, 2.0.0 and 3.0.0 each need a clean one on their own code.
 
 - **31 December 2026, on 0.2.14: seven findings,** all fixed in 0.2.15 and listed in its changelog. One of them is that
   the cmake step of the action worked in the folder of the project. Tests that failed before: the unit tests and the end-to-end tests on Linux, those for the
@@ -118,6 +118,15 @@ input with the sanitizers. Version 3.0.0 needs two in a row without a finding.
   Input that was tried: 4272 made-up sets of runs, 1500 damaged scenarios, 20 programs with strange output, and 50 MB of random bytes as a scenario.
 - **31 December 2026, on 0.2.15: two findings,** both fixed in 0.2.16 with tests that failed before. Besides the readme and the input above, 14 small Godot projects that quit early, never end,
   stop the time, remove the node of the tool or watch odd paths were played with the sanitizers. Their files stayed as they were.
+- **31 December 2026, on 0.2.16: six findings,** all fixed in 0.2.17 and listed in its changelog. Tests that failed before: the unit tests and the end-to-end tests
+  on Linux. The settings of the editor in the home folder were seen with the steps of the action run by hand, and CI now looks for them.
+  12000 made-up sets of runs give the same reports with the old and the new comparison. Input that was tried: 2500 damaged scenarios, 20 programs with strange
+  output, 600000 inputs from libFuzzer for scenarios and output, games that print names or numbers without end, and `/dev/zero` as a scenario.
+- **What it leaves behind** was tried on Linux on 31 December 2026, as a user without rights: a C++ game and a Godot project, with a list of all files,
+  their content and permissions before and after, in the project with its `.git`, the home folder and the temporary folder. The tool changed nothing, also with a read-only project, with links that point out of it,
+  after Ctrl+C and `kill`, and when `--json` names a file that is no report. After `kill -9` the games end too, but an empty or small folder
+  `rsframerate-...` stays in the temporary folder. The program started only the game and connected to nothing. The action left the `.godot` folder in the project, and with new scripts `.uid` files.
+  Its inputs were tried with quotes, `$(...)`, backticks and line breaks. No code in them ran. This was not repeated on Windows and macOS.
 - **The commands of the readme** worked on 31 December 2026 with the Linux file of 0.2.15, as a user without rights and without a network: the build from source, the C++ example, a new
   Godot project with the scenario from the readme, and `scan`. The program also runs in a folder that holds nothing but itself and the game.
 - **The action** was used from [another public repository](https://github.com/Revengesuzuki/rsFrameRate-example) with 0.2.15, on Linux: two scenarios without a mistake passed and two with one failed.
@@ -1186,9 +1195,31 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Two full audits in a row without a finding, before version 3.0.0. None counts yet, see "Full audits before 3.0.0". The next one is the first that can count, on 0.2.16.
+2. Version 1.0.0: say where the mistake is, see below.
 
-No new features. From 2 January 2027 only checks and fixes. Version 3.0.0 and its readme come by 5 January, if both audits are clean.
+Main versions come one after the other, and each has one large new feature. Fixes and checks come out as 0.x until then.
+
+### Plan for 1.0.0: which script is it?
+
+Today the report says that `health` is different and what kind of mistake that looks like. In a project with 50 scripts the search only
+begins there. The copies of games that were used to confirm findings show the way: when the guilty code runs in fixed steps, the difference is gone.
+The tool can do that itself, because it already changes scripts in memory.
+
+- For a Godot value that is `DIFFERENT`, play again with the `_process` of one script at a time running at a fixed step, the same at every rate.
+  With many scripts, half of them at a time first.
+- When the difference goes away with one script and stays with the others, the report names its file and the line of the function.
+- When no single script explains it, the report says so and names none. A wrong name costs more time than no name.
+- Nothing is written into the project, and the verdicts don't change.
+
+A first try by hand, on 31 December 2026, with one made-up game of three scripts: a speed with a fixed factor in `a.gd`, a node in `b.gd` that moves with it, and
+a counter in `c.gd` with a fixed step of its own. With `a.gd` in fixed steps the speed and the position were `SAME`, with `b.gd` or `c.gd` alone nothing changed, and the
+counter needed `a.gd` and `c.gd` together. So the answer can be more than one script.
+
+Still open: `_physics_process` and timers as the reason, scripts inside a scene file, what drawn frames between two fixed steps do to input, and
+how many more runs a project with many scripts takes.
+
+To be shown before the release: mistakes put into copies of open source projects, with the share of right, missing and wrong names, and
+the measurement plan written down before the runs.
 
 ## Working on it
 
