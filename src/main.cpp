@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <csignal>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -45,6 +46,18 @@ int runScan(const std::string& file) {
     }
 }
 
+// `rsframerate --json a.rsfr b.rsfr` would replace a scenario with the report. Only a file that this program wrote
+// is replaced, and one without anything in it.
+bool mayReplace(const std::string& file) {
+    std::error_code ignored;
+    if (!std::filesystem::is_regular_file(file, ignored)) return true;
+    std::ifstream in(file, std::ios::binary);
+    const std::string mine = "[{\"tool\":\"rsframerate\"";
+    std::string start(mine.size(), ' ');
+    in.read(start.data(), static_cast<std::streamsize>(start.size()));
+    return in.gcount() == 0 ? in.eof() : start == mine;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -71,6 +84,10 @@ int main(int argc, char** argv) {
     }
     if (files.empty()) {
         std::fputs(kUsage, stderr);
+        return 2;
+    }
+    if (!jsonFile.empty() && !mayReplace(jsonFile)) {
+        std::fprintf(stderr, "%s is not a report of rsframerate, so --json does not replace it\n", jsonFile.c_str());
         return 2;
     }
 
