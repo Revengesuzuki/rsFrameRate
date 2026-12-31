@@ -69,6 +69,7 @@ class Dealer extends RefCounted:
 	var moment := []  # what the numbers of this part of the frame go by
 	var asked := {}  # how often each place was asked, with deal -1 in this part of the frame
 	var often := {}  # with deal -1: how many drawn frames in a row a place was asked, and the last one
+	var seeds := {}  # for each sixth of the range, see seeds_of
 	var loose := []  # scripts with random numbers that could not be replaced
 	var left := RegEx.create_from_string("(?<!func |as RandomNumberGenerator\\)\\.)\\b(?:randf|randi|randf_range|randi_range|randfn|rand_weighted|pick_random|shuffle)\\s*\\(")
 
@@ -118,26 +119,41 @@ class Dealer extends RefCounted:
 			numbers[key] = own
 		return numbers[key]
 
-	# Independent numbers easily leave out the small part of the range in which a mistake shows. There are six such
-	# deals, and together they have one number from every sixth of the range for each question. A mistake may need two rare
-	# numbers in a row, and so most numbers of a place come from the same sixth in the whole run.
+	# Independent numbers easily leave out the small part of the range in which a mistake shows. In six deals together
+	# each question gets one number from every sixth of the range. A mistake may need two rare numbers in a row, and so in the first
+	# six all numbers of a place come from the same sixth. In the next six each question has a sixth of its own.
 	func spread_out(object: Object, place: String, key: Array, again: int) -> RandomNumberGenerator:
 		var times: int = asked.get(key, 0)
 		asked[key] = times + 1
 		var where := [name_of(object), place]
 		# With the deals by place it is the first, second and so on question there, whenever it comes.
 		var question := [where, times] if deal > 0 else [where, times, moment]
-		var alone := posmod(hash(["alone", question]), 3) == 0
-		var sixth := posmod(hash(question if alone else where) + again, 6)
+		var sixth := posmod(hash(question if again > 6 else where) + again, 6)
+		var list := seeds_of(sixth)
 		var own := RandomNumberGenerator.new()
-		var from := hash([deal, extra, question]) if deal > 0 else randi()
-		for i in 1000:
-			var number := hash([from, i]) * 0x9E3779B97F4A7C1
-			own.seed = number
-			if int(own.randf() * 6.0) == sixth:
-				own.seed = number
-				break
+		own.seed = list[(hash([deal, extra, question]) if deal > 0 else randi()) % list.size()]
 		return own
+
+	# Seeds whose first number is in that sixth. Whole numbers come from the rest of a division, so a die and a number
+	# out of a hundred have to be in it too.
+	func seeds_of(sixth: int) -> Array:
+		if not seeds.has(sixth):
+			var list := []
+			var own := RandomNumberGenerator.new()
+			var i := 0
+			while list.size() < 64:
+				i += 1
+				var number := hash([deal, extra, sixth, i]) * 0x9E3779B97F4A7C1
+				own.seed = number
+				if int(own.randf() * 6.0) != sixth:
+					continue
+				own.seed = number
+				var whole := own.randi()
+				if whole % 6 == sixth and whole % 100 * 6 / 100 == sixth:
+					own.seed = number
+					list.append(number)
+			seeds[sixth] = list
+		return seeds[sixth]
 
 	# The global numbers go by the time, so that a decision gets the same one at every rate. A chance that is taken in
 	# every drawn frame would then come true at the same moment too.

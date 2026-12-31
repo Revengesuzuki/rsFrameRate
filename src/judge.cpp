@@ -15,9 +15,9 @@ namespace fs = std::filesystem;
 namespace rsfr {
 namespace {
 
-// The probe knows this number too. A place gets a number from another sixth of the range in each of them, so that a mistake
-// that shows in a third of the range can't stay hidden.
-constexpr int kDealsAgain = 6;
+// The probe knows this number too. The first six and the next six each cover the whole range for every place, so that a mistake
+// that shows in a sixth of it can't stay hidden.
+constexpr int kDealsAgain = 12;
 
 struct Lines {
     std::vector<std::string> generators, clocks;
