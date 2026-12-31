@@ -567,6 +567,26 @@ func _process(delta: float) -> void:
 		kind += rng.rand_weighted(PackedFloat32Array([1.0, 3.0, 2.0, 5.0]))
 )";
 
+constexpr const char* kRenamed = R"(extends Node2D
+var n := 0
+var wasp: Node2D
+
+func _ready():
+	add()
+
+func add():
+	wasp = Node2D.new()
+	wasp.name = "Wasp"
+	wasp.set_script(load("res://wasp.gd"))
+	add_child(wasp)
+
+func _physics_process(_delta):
+	n += 1
+	if n == 20:
+		wasp.name = "Old"
+		add()
+)";
+
 // The hive needs the scene of the bee, and the bee needs the hive. That only works when Godot
 // comes to the hive first. Music is an autoload with a scene, and only Godot may load that one.
 constexpr const char* kHive = R"(class_name Hive extends Node2D
@@ -890,6 +910,9 @@ void writeProject(const fs::path& dir) {
     std::ofstream(dir / "meter.tscn") << oneNode("meter.gd");
     std::ofstream(dir / "stuck.gd") << kStuck;
     std::ofstream(dir / "stuck.tscn") << oneNode("stuck.gd");
+    std::ofstream(dir / "renamed.gd") << kRenamed;
+    std::ofstream(dir / "renamed.tscn") << oneNode("renamed.gd");
+    std::ofstream(dir / "wasp.gd") << "extends Node2D\nfunc _physics_process(delta):\n\tposition.x += 60 * delta\n";
     std::ofstream(dir / "thread.gd") << kThread;
     std::ofstream(dir / "thread.tscn") << oneNode("thread.gd");
     std::ofstream(dir / "bots.gd") << kBots;
@@ -1118,6 +1141,13 @@ int main(int argc, char** argv) {
     CHECK(scenario("[run]\nengine = godot\nseconds = 1\nscene = res://thread.tscn\n[watch]\nplayer = .:position\nturn = .:rotation\n") == 2);
     CHECK(has("SAME         player.x") && has("NOT CHECKED  player.y: not a finite number at 30 FPS from ") && has("NOT CHECKED  turn: not a finite number"));
     if (failures) std::puts(output.c_str());
+
+    // A node gets another name, and a new one has the old name then.
+    CHECK(scenario("[run]\nengine = godot\nseconds = 1\nrates = 60 240\nscene = res://renamed.tscn\n") == 2);
+    CHECK(run({tool, "scan", "test.rsfr"}, dir) == 0 && has("\nwasp = Wasp:position\n"));
+    // Two watched values with one name. The first one is right, and the second one hid it.
+    CHECK(scenario("[run]\nengine = godot\nseconds = 1\nrates = 60 240\nscene = res://renamed.tscn\n[watch]\nwasp = Wasp:position\nwasp.x = .:n\n") == 2);
+    CHECK(has("NOT CHECKED  60 FPS: 'wasp.x' is there twice"));
 
     // Why two runs disagree.
     const std::string enemy = "[watch]\nenemy = .:position\n";

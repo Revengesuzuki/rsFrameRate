@@ -221,6 +221,11 @@ int main(int argc, char** argv) {
     rsfr::runProcess({fs::absolute(argv[0]).string(), "--fake", "no-news", "30"}, dir, {{"RSFR_TOOL", tool}}, 60,
                      [&](std::string_view l) { o.text += std::string(l) + "\n"; });
     CHECK(has(o, "exit code 9"));
+
+    // Started without any open stream, as some services do.
+    std::ofstream(dir / "test.rsfr") << "[run]\ncommand = " + turret + " {fps}\n";
+    const auto closed = rsfr::runProcess({"/bin/sh", "-c", "exec \"" + tool + "\" test.rsfr <&- >&- 2>&-"}, dir, {}, 60, [](std::string_view) {});
+    CHECK(closed.exitCode == 0);
 #endif
 
     fs::remove_all(dir);

@@ -1041,9 +1041,19 @@ void testLongTimes() {
     CHECK(readLine("rsfr t=1798700000 frame=1 x=1", r, e));  // seconds since 1970
 }
 
+// The first of two values with one name would be lost without a word.
+void testNamesTwice() {
+    for (const std::string line : {"p.x=1 p.y=2 p.x=3", "p.x=inf p.x=3", "p.x=3 p.x=inf", "t=2 p.x=1", "frame=2 p.x=1"}) {
+        Recording r;
+        std::string e;
+        CHECK(!readLine("rsfr t=1 frame=1 " + line, r, e) && has(e, " is there twice"));
+    }
+}
+
 int main() {
     testLines();
     testLongTimes();
+    testNamesTwice();
     testRateProof();
     testConfig();
     testVerdicts();
