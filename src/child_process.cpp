@@ -150,6 +150,11 @@ void stopGamesOnSignals() {
     }
 }
 
+void openStandardStreams() {
+    for (const int fd : {0, 1, 2})
+        if (fcntl(fd, F_GETFD) < 0) [[maybe_unused]] const int same = open("/dev/null", O_RDWR);  // takes the lowest free number
+}
+
 int stopSignal() { return stopped; }
 
 ProcessResult runProcess(const std::vector<std::string>& command, const std::filesystem::path& dir,
@@ -289,6 +294,7 @@ ProcessResult runProcess(const std::vector<std::string>& command, const std::fil
 #else
 
 void stopGamesOnSignals() {}
+void openStandardStreams() {}
 int stopSignal() { return 0; }
 Playing::Playing() {}
 Playing::~Playing() {}

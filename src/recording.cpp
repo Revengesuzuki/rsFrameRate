@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <set>
 
 #include "config.h"
 #include "text.h"
@@ -31,6 +32,7 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
     std::optional<double> t, frame;
     std::vector<std::pair<std::string, double>> found;
     std::vector<std::string> broken;
+    std::set<std::string> names;
     for (const auto& word : words) {
         const auto eq = word.rfind('=');
         if (eq == std::string::npos || eq == 0) {
@@ -39,6 +41,10 @@ bool readLine(std::string_view line, Recording& into, std::string& error) {
         }
         const std::string name = word.substr(0, eq);
         const std::string text = word.substr(eq + 1);
+        if (!names.insert(name).second) {
+            error = "'" + name + "' is there twice";
+            return false;
+        }
         double v = 0;
         if (text == "true") v = 1;
         else if (text == "false") v = 0;

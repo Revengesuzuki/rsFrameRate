@@ -50,6 +50,7 @@ bool mayReplace(const std::string& file) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    rsfr::openStandardStreams();
     rsfr::stopGamesOnSignals();
     if (argc == 3 && std::string(argv[1]) == "scan") return runScan(argv[2]);
 

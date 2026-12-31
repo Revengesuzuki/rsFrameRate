@@ -644,7 +644,7 @@ class Probe extends Node:
 			if is_instance_valid(node) and node.is_inside_tree():
 				find_values(node)
 		arrived.clear()
-		var line := ""
+		var texts := {}  # when a node was renamed and a new one has its name, the new one counts
 		for key in found.keys():
 			var node = found[key][0]
 			if not is_instance_valid(node):
@@ -653,8 +653,8 @@ class Probe extends Node:
 				for f in found[key][1]:
 					var v = value_of(node, f[0])
 					if not typeof(v) in [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3] or is_finite(v if v is float else v.length()):
-						line += text_of(f[1], v)
-		return line
+						texts[f[1]] = text_of(f[1], v)
+		return "".join(texts.values())
 
 	# Two runs disagree when the game picks a new seed in each. The seed of the global
 	# random numbers can't be read, so this looks for the next two numbers among those
