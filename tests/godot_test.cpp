@@ -1166,7 +1166,7 @@ int main(int argc, char** argv) {
     CHECK(has("DIFFERENT    player_turned\n") && has("SAME         second_player_turned_right"));
     CHECK(has(" 0 not checked"));
 
-#ifndef _WIN32
+#ifdef __linux__  // Windows can't start a shell script, and GitHub's Macs are slow
     // A scan does not name scripts, so it must not play the runs for that.
     std::ofstream(dir / "count.sh") << "#!/bin/sh\necho x >> count.txt\nexec \"" + std::string(godot) + "\" \"$@\"\n";
     fs::permissions(dir / "count.sh", fs::perms::owner_all);
@@ -1441,6 +1441,7 @@ int main(int argc, char** argv) {
     fs::remove_all(home);
     fs::remove_all(temp);
 
+#ifndef __APPLE__  // harmless.py does that there
     // Links back into the project may not lead the search for scripts around in circles.
     std::error_code noLinks;  // Windows does not let everybody make them
     for (const char* name : {"circle", "circle2"}) fs::create_directory_symlink(dir, dir / name, noLinks);
@@ -1450,6 +1451,7 @@ int main(int argc, char** argv) {
         CHECK(has("Look at this script:\n      res://player.gd, line"));
         for (const char* name : {"circle", "circle2"}) fs::remove(dir / name);
     }
+#endif
 
     // Seeds are fixed in autoloads too, and a method of the game with the same name is left alone.
     std::ofstream(dir / "early.gd") << kFate;
