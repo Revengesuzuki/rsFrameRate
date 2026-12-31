@@ -231,6 +231,31 @@ int main(int argc, char** argv) {
     CHECK(played != nullptr && WaitForSingleObject(played, 5000) == WAIT_OBJECT_0);
     for (const HANDLE h : {played, info.hProcess, info.hThread})
         if (h) CloseHandle(h);
+
+    // Ctrl+C and Ctrl+Break end both too, and then nothing stays in the temporary folder. Only the second one can be
+    // sent to a single program.
+    fs::remove(dir / "hangs.txt");
+    fs::remove_all(dir / "temp");
+    fs::create_directories(dir / "temp");
+    for (const wchar_t* variable : {L"TMP", L"TEMP"}) SetEnvironmentVariableW(variable, (dir / "temp").c_str());
+    AllocConsole();  // does nothing when there is one
+    line = L"\"" + fs::path(tool).wstring() + L"\" test.rsfr";
+    CHECK(CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, dir.c_str(), &startup, &info) != 0);
+    game = 0;
+    for (int i = 0; i < 100 && game == 0; ++i) {
+        Sleep(100);
+        std::ifstream(dir / "hangs.txt") >> game;
+    }
+    const HANDLE stopped = OpenProcess(SYNCHRONIZE, FALSE, game);
+    CHECK(game > 0 && stopped != nullptr && !fs::is_empty(dir / "temp"));
+    CHECK(GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, info.dwProcessId) != 0);
+    CHECK(WaitForSingleObject(info.hProcess, 10000) == WAIT_OBJECT_0);
+    CHECK(stopped != nullptr && WaitForSingleObject(stopped, 5000) == WAIT_OBJECT_0);
+    DWORD ended = 0;
+    GetExitCodeProcess(info.hProcess, &ended);
+    CHECK(ended == 0xC000013A && fs::is_empty(dir / "temp"));
+    for (const HANDLE h : {stopped, info.hProcess, info.hThread})
+        if (h) CloseHandle(h);
 #endif
 
     o = run("command = " + self + " --fake ignores-rate {fps}");
