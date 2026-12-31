@@ -9,6 +9,8 @@
 - The six deals gave whole numbers, such as `randi_range(1, 6)`, without covering their range. The ones by place did not cover any range.
 - When a run with other random numbers doesn't end within `timeout`, a value that these runs should have explained was reported as `DIFFERENT`. It is
   `NOT CHECKED` now, with the reason.
+- `--json FILE` no longer replaces a file that is not an older report. `rsframerate --json a.rsfr b.rsfr`, with the name of the report left out, destroyed the
+  first scenario.
 
 ## 0.2.13 - 31 December 2026
 

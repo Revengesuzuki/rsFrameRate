@@ -266,7 +266,7 @@ rate, for example because the node was freed. The rest of the run says nothing a
 
 Exit code 1 means something is different. 2 means something could not be checked,
 or no value moved at all. 0 means everything was compared and at least one value
-moved. `--json FILE` writes the same results for scripts.
+moved. `--json FILE` writes the same results for scripts. It replaces an older report, but no other file.
 
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/art/divider-light.webp"><img width="100%" src="docs/images/art/divider-dark.webp" alt=""></picture>
 
