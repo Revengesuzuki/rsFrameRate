@@ -1218,8 +1218,28 @@ counter needed `a.gd` and `c.gd` together. So the answer can be more than one sc
 Still open: `_physics_process` and timers as the reason, scripts inside a scene file, what drawn frames between two fixed steps do to input, and
 how many more runs a project with many scripts takes.
 
-To be shown before the release: mistakes put into copies of open source projects, with the share of right, missing and wrong names, and
-the measurement plan written down before the runs.
+How it is going to work, decided on 31 December 2026 before the code:
+
+- The fixed step is one frame of the slowest rate. A script that is held does nothing in most drawn frames of a fast rate, and gets the longer delta
+  time in the others. At the slowest rate nothing changes, so the first runs of the scenario already show what has to come out.
+- `_process`, `get_process_delta_time()`, `process_frame`, `Engine.get_process_frames()` and `create_timer()` of a script are held together. They are what
+  a script can count drawn frames with. `_physics_process` runs the same steps at every rate, so it only matters when it uses one of them.
+- First all scripts are held. When the difference stays, the reason is somewhere else, and no name is given. Otherwise a search by halves looks for the
+  smallest set of scripts that is enough.
+- A name is only given when the difference also comes back as soon as all scripts but this one are held.
+
+The measurement, written on 31 December 2026 before any run:
+
+- **Projects:** Godot 4 games from GitHub with a license that allows changes, in the order of the SHA-256 of `owner/name`. Left out: C# and native
+  code, more than 100 MB, scenes that can't be loaded, and games where no value moves. The first 10 are for building the feature, the next 30 are
+  only played when it is finished.
+- **Scenarios:** 3 seconds, 30 60 144 240 FPS, all actions of the project pressed one after the other. Up to six moving values that are `SAME` in the original are watched.
+- **Mistakes:** a script puts them in, up to four in each game and one at a time, into scripts that are in use: a step without delta time, delta time that is
+  always 1/60, a smoothing with a fixed factor per frame, delta time of a frame in a physics step, a loop that waits for `process_frame`, and one that waits
+  for a short `create_timer()`. The kind and the script are drawn with a fixed seed.
+- **Counted:** every changed game with a value that is `DIFFERENT` now. Right: the changed file and no other is named. Missing: no name. Wrong: another file
+  is named, alone or too. If a wrong name turns out to be right, for example because the other script has a mistake of its own, it is counted separately.
+- **Good enough:** at least 80% right and at most 2% wrong. If that isn't reached, it stays 0.x until it is.
 
 ## Working on it
 
