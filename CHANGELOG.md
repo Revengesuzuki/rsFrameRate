@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1 - 31 December 2026
+
+- Links in a Godot project that lead back into it sent the search for the script around in circles until the timeout. The same happened with
+  random numbers that are dealt again or get fixed seeds. Every folder is read once on each way now.
+- On Windows, Ctrl+C and a closed console left the folder `rsframerate-...` in the temporary folder, with the output of the runs. It is removed
+  now, as on Linux and macOS.
+- `scan` looked for the scripts behind the differences and did not show them. It leaves those runs out now, which are up to 60.
+- On Linux and macOS only you can look into the temporary folder of a run.
+
 ## 1.0.0 - 31 December 2026
 
 - New: the report names the script behind a difference in a Godot game, with the line. For that the tool plays the scenario again and
