@@ -91,9 +91,9 @@ def everything_works(kind):
 def lock(closed):
     """Takes the right to write from everything in the project, or gives it back."""
     if WINDOWS:
-        user = os.environ["USERNAME"]
-        for args in ([["/inheritance:r"], ["/grant:r", user + ":(OI)(CI)(RX,WDAC)"]] if closed else [["/reset", "/T", "/C", "/Q"]]):
-            subprocess.run(["icacls", project, *args], check=True, stdout=subprocess.DEVNULL)
+        # For everyone: no new files and folders, no other content, permissions of files or names, and nothing deleted.
+        args = ["/deny", "*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA,DC,DE)"] if closed else ["/remove:d", "*S-1-1-0"]
+        subprocess.run(["icacls", project, *args], check=True, stdout=subprocess.DEVNULL)
         return
     for base, folders, files in os.walk(project):
         for path in [base] + [os.path.join(base, f) for f in files]:
