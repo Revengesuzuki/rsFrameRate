@@ -9,6 +9,7 @@ Last updated 31 December 2026. Version 0.2.17 is released. The repository is pub
   4.3 or newer through a script embedded in `src/godot_probe.h`.
 - `rsframerate scan` records a whole Godot scene and prints `[watch]` lines. Its exit
   code never depends on what it finds.
+- The search for the script behind a difference (`src/cause.cpp`, `RsFrameRateSteps` in the probe).
 - `action.yml`, a composite action. It builds the tool, can download Godot and writes
   the report into the job summary.
 - When two runs of a Godot scenario disagree, the report says whether random numbers are
@@ -127,6 +128,12 @@ input with the sanitizers. Versions 1.0.0, 2.0.0 and 3.0.0 each need a clean one
   after Ctrl+C and `kill`, and when `--json` names a file that is no report. After `kill -9` the games end too, but an empty or small folder
   `rsframerate-...` stays in the temporary folder. The program started only the game and connected to nothing. The action left the `.godot` folder in the project, and with new scripts `.uid` files.
   Its inputs were tried with quotes, `$(...)`, backticks and line breaks. No code in them ran. This was not repeated on Windows and macOS.
+- **31 December 2026, on the code of 1.0.0:** the search for the script was read again and tried with 11 small Godot projects that hang when a script is
+  held, quit then, remove the tool's own objects, have 1500 scripts, a line of 1 MB, broken UTF-8 or a line break in a file name. Two mistakes came out before that, from
+  the names of files and classes, and are in the changelog. The search used to keep all runs without a limit for the memory, and with fixed seeds it could take twice as many runs as it should.
+  The older code had its audits above and was only tested again. Unit tests, end-to-end tests and the Godot test passed with the sanitizers (Godot 4.8), with GCC (4.3 and 4.8), and without the Godot test with Clang.
+  The Godot test now compares the project, the home folder and the temporary folder before and after, on all three systems. On Windows a test ends the tool from outside and
+  looks whether the game ends too.
 - **The commands of the readme** worked on 31 December 2026 with the Linux file of 0.2.15, as a user without rights and without a network: the build from source, the C++ example, a new
   Godot project with the scenario from the readme, and `scan`. The program also runs in a folder that holds nothing but itself and the game.
 - **The action** was used from [another public repository](https://github.com/Revengesuzuki/rsFrameRate-example) with 0.2.15, on Linux: two scenarios without a mistake passed and two with one failed.
@@ -1195,7 +1202,7 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Version 1.0.0: say where the mistake is, see below.
+2. Choose the feature for 2.0.0, see below.
 
 Main versions come one after the other, and each has one large new feature. Fixes and checks come out as 0.x until then.
 
@@ -1215,8 +1222,8 @@ A first try by hand, on 31 December 2026, with one made-up game of three scripts
 a counter in `c.gd` with a fixed step of its own. With `a.gd` in fixed steps the speed and the position were `SAME`, with `b.gd` or `c.gd` alone nothing changed, and the
 counter needed `a.gd` and `c.gd` together. So the answer can be more than one script.
 
-Still open: `_physics_process` and timers as the reason, scripts inside a scene file, what drawn frames between two fixed steps do to input, and
-how many more runs a project with many scripts takes.
+What was open then: a frame's delta time in `_physics_process` and `create_timer()` are held too, and `Timer` nodes are not. Scripts inside a scene file work. Input comes
+at its own moments, also between two fixed steps, and what a held script does with it waits for the next one.
 
 How it is going to work, decided on 31 December 2026 before the code:
 
@@ -1241,8 +1248,8 @@ The measurement, written on 31 December 2026 before any run:
   is named, alone or too. If a wrong name turns out to be right, for example because the other script has a mistake of its own, it is counted separately.
 - **Good enough:** at least 80% right and at most 2% wrong. If that isn't reached, it stays 0.x until it is.
 
-What came out of the first 30 games, on 31 December 2026: 90 changed games with a difference, from 28 of them. In the other two no script does anything in
-that scene. **76 were right, 3 wrong and 11 without a name, so it was not good enough.** In all three wrong ones the changed file was named, with a second one next to it.
+What came out of the first 30 games, on 31 December 2026: 94 changed games with a difference, from 24 of them. In two others no script does anything in
+that scene, and in four no mistake moved a watched value. **80 were right, 3 wrong and 11 without a name, so it was not good enough.** In all three wrong ones the changed file was named, with a second one next to it.
 The run had begun once before. It was stopped after 11 changed games, because a script and the one it extends were named together, and that was changed first.
 
 Two rules changed after that, so these games no longer count:
@@ -1251,6 +1258,17 @@ Two rules changed after that, so these games no longer count:
 - The project's own class names can't get in the way any more. With a class called `Dealer`, `Probe` or `Steps` a part of the tool did not start.
 
 So the same is measured again with 30 new games, the next ones in the same order, and with the same limits. This was written before their first run with a mistake.
+
+What came out of these, on 31 December 2026: 91 changed games with a difference, from 25 of them. **82 were right and none wrong.** In one two scripts
+were named because each is enough, and the changed one is one of them. Eight have no name. Four of those are one game with random numbers that the
+tool can't replace. That is good enough by the limits above. Half of the changed games took no more than 19 runs with the search, and the longest took 69.
+Without the search it takes 8 runs, and 11 or more when something is different.
+
+The same 60 games also have values that depend on the frame rate without any change. Up to four of them were watched in 39 games. 29 values
+were `DIFFERENT`, in 11 games. 18 got a name, and 11 did not. The code at the named lines was read, and it does something there
+that counts drawn frames or waits for one. No copy with a repair was made, so this is weaker than the numbers above.
+
+Changed after the second round, without another one: file names with `'`, `$` or `%s` in them.
 
 ## Working on it
 
