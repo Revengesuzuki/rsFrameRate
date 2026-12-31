@@ -1,0 +1,87 @@
+# Does the tool or the action change or leave anything that it should not? Started by hand before a release.
+name: harmless
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: With that, only this system, such as windows-2022
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  harmless:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ inputs.only && fromJSON(format('["{0}"]', inputs.only)) || fromJSON('["ubuntu-24.04","windows-2022","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel --target godot_test end_to_end
+      - run: cmake --build build --config Release --parallel --target rsframerate turret
+      - name: Write a C++ scenario and a Godot project with an unusual name
+        shell: bash
+        run: |
+          bin=build
+          if [ -d build/Release ]; then bin=build/Release; fi
+          printf '[run]\ncommand = %s {fps}\n' "$(ls $bin/turret $bin/turret.exe 2>/dev/null | head -1)" > turret-ci.rsfr
+          "$bin/godot_test" --project "it's \$(touch pwned1) & touch pwned2"
+
+      # No text in an input may run as a command.
+      - name: Scenarios and a folder that look like commands
+        id: scenarios
+        continue-on-error: true
+        uses: ./
+        with:
+          scenarios: |
+            turret-ci.rsfr $(touch pwned3) `touch pwned4` ; touch pwned5 "; touch pwned6; "
+            '; touch pwned7; ' && touch pwned8 | touch pwned9 #
+            touch pwned10
+          godot-version: "4.8"
+          godot-project: "it's $(touch pwned1) & touch pwned2"
+      - name: A version that looks like a command
+        id: version
+        continue-on-error: true
+        uses: ./
+        with:
+          scenarios: turret-ci.rsfr
+          godot-version: |
+            4.8"; touch pwned11; "$(touch pwned12)`touch pwned13`
+            touch pwned14
+      - name: Nothing of that ran
+        shell: bash
+        run: |
+          test "${{ steps.scenarios.outcome }} ${{ steps.version.outcome }}" = "failure failure"
+          test -d "it's \$(touch pwned1) & touch pwned2/.godot"  # the import did run
+          found=$(find . "$RUNNER_TEMP" "$HOME" -maxdepth 4 -name 'pwned*' 2>/dev/null || true)
+          echo "found: $found"
+          test -z "$found"
+
+      - name: The tests without Godot
+        run: ctest --test-dir build -C Release --output-on-failure -R end_to_end
+      - name: Copies, links, a project without the right to write, and a sudden end
+        if: always()
+        shell: bash
+        run: |
+          bin=build
+          if [ -d build/Release ]; then bin=build/Release; fi
+          name=rsframerate
+          if [ "$RUNNER_OS" = Windows ]; then name=rsframerate.exe; fi
+          # The second use of the action has removed Godot.
+          version=4.8
+          mkdir -p "$RUNNER_TEMP/g" && cd "$RUNNER_TEMP/g"
+          case "$RUNNER_OS" in
+            Linux) file="Godot_v$version-stable_linux.x86_64" ;;
+            Windows) file="Godot_v$version-stable_win64.exe" ;;
+            macOS) file="Godot_v$version-stable_macos.arm64" ;;
+          esac
+          curl -fsSL --retry 3 -o godot.zip "https://github.com/godotengine/godot/releases/download/$version-stable/$file.zip"
+          cmake -E tar xf godot.zip
+          godot="$PWD/$file"
+          if [ "$RUNNER_OS" = macOS ]; then godot="$PWD/Godot.app/Contents/MacOS/Godot"; fi
+          cd "$GITHUB_WORKSPACE"
+          python=$(command -v python3 || command -v python)
+          "$python" tests/harmless.py "$bin/$name" "$godot" "it's \$(touch pwned1) & touch pwned2"
