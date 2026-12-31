@@ -1,6 +1,7 @@
 # Status
 
-Last updated 31 December 2026. Version 0.2.13 is released. The repository is public.
+Last updated 31 December 2026. Version 0.2.13 is released. The two changes under "Two rare numbers, and something that is switched on once"
+are not released yet. The repository is public.
 
 ## Done
 
@@ -522,6 +523,43 @@ Columns: the program without the six deals, the one from the commit with the pla
 The made-up games again, with 0.2.13: 9 of 60 values with a mistake are `SAME (random numbers dealt again)`, 8 of them from the game that needs a rare row of
 numbers. All 60 without a mistake still are, and also all 24 in two new games, one with waits of 0.1 seconds and one with bursts in physics steps. In two new games with a chance in every
 drawn frame none of the 36 is.
+
+### Two rare numbers, and something that is switched on once
+
+The plan was written on 31 December 2026, before the first run of the new games and projects. There are two changes after 0.2.13:
+
+- A mistake may need two rare numbers in a row, such as two short waits. In the six more deals two of three numbers of a place now
+  come from the same sixth of the range in the whole run. The deals by place take their numbers from the sixths too, which they didn't before.
+- When something is switched on once, all runs end alike. Now the moments at which the value first changes are compared too, over the eight
+  seeds at the slowest and the fastest rate, with the rank test of Mann and Whitney. Two frames of the slowest rate are allowed. When the fastest rate
+  is earlier in a way that comes up once in 2000 times without a reason, the value is `DIFFERENT`. When it is only a little unlikely, eight more seeds are played.
+
+The games below were used to build this, with rates 60 and 240, 12 seeds each and 24 for the last row, which has the rates 30 and 240:
+
+| Made-up games | 0.2.13 | Now |
+|---|---|---|
+| Two or more rare numbers, 4 games: `SAME (random numbers dealt again)`, which is wrong | 18 of 48 | 1 of 48 |
+| 7 values without a mistake: `SAME` | 84 of 84 | 84 of 84 |
+| Position after waits that end up to a frame late: `SAME` | 2 of 12 | 0 of 12 |
+| A chance in every drawn frame that comes true once, 4 games with rates 30 and 240: `DIFFERENT` | not played | 37 of 48 |
+| Switched on once by waits, by a chance with delta time or in physics steps, 6 games: called a chance in every drawn frame | not played | 0 of 144 |
+
+**New made-up games:** 17 with 12 seeds each and the default rates, played once. In four a mistake needs two rare numbers or more, four are the same without the mistake, in
+four a chance in every drawn frame switches something, and in five something is switched on rightly. The SHA-256 of their names and scripts in a row is
+`51db56758829ea284edc132c6d898a4226cd2011353aaf85d05a15792bb7ea88`. Good enough:
+
+- at most one in 10 of the values with a mistake is `SAME (random numbers dealt again)`;
+- no value that 0.2.13 calls `SAME` in the ones without a mistake is lost, unless the code shows that the rate matters;
+- none of the five is called a chance in every drawn frame, and at least half of the chances are `DIFFERENT`.
+
+**Projects:** Godot 4 games from code searches for a line such as `if randf() < 0.01:` in `_process`. Most of them were used in the group before, so they are not
+new. The rules for the license, the size, native code and C# are the ones from before. Each plays 5 seconds with the usual keys, at 30, 60 and 240 FPS, in the first scene in
+which seed 1 and seed 2 differ at 60 FPS. Up to eight values that differ there are watched, five of them numbers or switches if there are so many. 0.2.13 and the program from the commit
+with this plan play all of them. What counts:
+
+- **A `DIFFERENT` from the moment of the first change** is right when the code explains it, and the program doesn't say it any more in a copy in which that code runs in
+  physics steps. One wrong one is too many: then this change is taken out again.
+- **A `SAME (random numbers dealt again)` that is gone** was wrong when the code shows that the rate matters with some numbers. At most one in 10 may be without such a reason.
 
 ### Games made for the hints
 
