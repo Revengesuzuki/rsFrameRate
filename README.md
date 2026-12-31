@@ -161,7 +161,7 @@ All of these go under `[run]`, and all but the first have a default.
 
 | | |
 |---|---|
-| `command` | The game and its options. Quotes group words. |
+| `command` | The game and its options. Quotes group words. A name without a folder is only looked up in the `PATH`. |
 | `rates = 30 60 144 240` | The frame rates to play at, two or more. |
 | `reference = 60` | The one the others are compared with. Without 60 in `rates` it is the lowest. |
 | `timeout = 120` | Seconds of real time until a run is stopped. The others are not played then. |
@@ -183,7 +183,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v0.2.14
+- uses: Revengesuzuki/rsFrameRate@v0.2.15
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game

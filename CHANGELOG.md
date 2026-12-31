@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.15 - 31 December 2026
+
+- The action builds the tool in the runner's temporary folder and no longer in the folder of the project.
+- The action can be used more than once in a job with `godot-version`. The second time failed before.
+- A program without a folder in its name, such as `godot`, is looked up in the `PATH` and nowhere else. For one next to the scenario
+  write `./arena`.
+- A value beyond 1e100 counts as infinite and is `NOT CHECKED`. Two values near the largest possible number and far apart were `SAME`.
+- Moments that are more than 1000000 frames apart, or later than 1e10 seconds, are refused. They could keep the comparison busy without an end and fill the memory.
+- Ctrl+C also ends the tool while it compares, and not only while a game runs.
+- When the program that starts the tool ignores `SIGCHLD`, a game that crashed at its end was taken for a good one.
+
 ## 0.2.14 - 31 December 2026
 
 - Something that a chance in every drawn frame switches on once can be `DIFFERENT` now, although all runs end alike. The tool compares when the value

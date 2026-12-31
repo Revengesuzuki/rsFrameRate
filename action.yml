@@ -17,6 +17,8 @@ runs:
     - name: Build rsFrameRate
       shell: bash
       run: |
+        # Nothing in the project may take part in this, not even a file that is called cmake.
+        cd "$RUNNER_TEMP"
         cmake -S "$GITHUB_ACTION_PATH" -B "$RUNNER_TEMP/rsfr-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
         cmake --build "$RUNNER_TEMP/rsfr-build" --config Release --parallel
         cmake --install "$RUNNER_TEMP/rsfr-build" --config Release --prefix "$RUNNER_TEMP/rsfr"
@@ -29,7 +31,8 @@ runs:
         PROJECT: ${{ inputs.godot-project }}
       run: |
         dir="$RUNNER_TEMP/rsfr-godot"
-        mkdir -p "$dir" && cd "$dir"
+        rm -rf "$dir"  # an earlier step of the job may have used the action too
+        mkdir "$dir" && cd "$dir"
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-ARM64) file="Godot_v$VERSION-stable_linux.arm64" ;;
           Linux-*) file="Godot_v$VERSION-stable_linux.x86_64" ;;
