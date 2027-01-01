@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: ${{ inputs.only && fromJSON(format('["{0}"]', inputs.only)) || fromJSON('["ubuntu-24.04","windows-2022","macos-15"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -85,3 +85,13 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           python=$(command -v python3 || command -v python)
           "$python" tests/harmless.py "$bin/$name" "$godot" "it's \$(touch pwned1) & touch pwned2"
+
+          # A recording in a real window, next to another program that gets keys too. There is no tool for that on macOS here.
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xdotool openbox python3-tk libgl1-mesa-dri > /dev/null
+            xvfb-run -s "-screen 0 1280x800x24" bash -c 'openbox & sleep 2; /usr/bin/python3 tests/other_keys.py "$@"' - "$bin/$name" "$godot" --audio-driver Dummy
+          elif [ "$RUNNER_OS" = Windows ]; then
+            code=0; "$python" tests/other_keys.py "$bin/$name" "$godot" || code=$?
+            if [ $code = 3 ]; then echo "::warning::no window on this machine, so other_keys.py tested nothing"; code=0; fi
+            exit $code
+          fi
