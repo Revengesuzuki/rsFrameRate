@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 
@@ -12,6 +14,7 @@
 #include "project.h"
 #include "recording.h"
 #include "report.h"
+#include "temp_dir.h"
 #include "text.h"
 
 using namespace rsfr;
@@ -1239,7 +1242,23 @@ void testParted() {
     CHECK(parted[2].path == "gone" && std::isnan(parted[2].replayed) && parted[2].atEnd);
 }
 
+// The shader cache of Godot has names like that.
+void testLongNames() {
+    std::filesystem::path folder;
+    {
+        const TempDir temp;
+        folder = temp.path;
+        const auto deep = longPath(folder / std::string(100, 'a') / std::string(100, 'b') / std::string(100, 'c'));
+        std::filesystem::create_directories(deep);
+        std::ofstream(deep / "x.cache") << "x";
+        CHECK(std::filesystem::exists(deep / "x.cache"));
+    }
+    std::error_code ignored;
+    CHECK(!folder.empty() && !std::filesystem::exists(folder, ignored));
+}
+
 int main() {
+    testLongNames();
     testDevices();
     testParted();
     testStrangeText();
