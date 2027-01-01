@@ -167,6 +167,7 @@ time.sleep(2)
 check("the game has the focus", focus(window))
 tap("d")
 key("s", True)  # held while the other window comes
+time.sleep(0.3)
 check("the other program has the focus", other.focus())
 other.update(0.5)
 key("s", False)
