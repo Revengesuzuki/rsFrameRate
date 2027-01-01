@@ -23,12 +23,11 @@ loop with two mistakes left in on purpose.
 
 ## Is it for you?
 
-You need a scenario that plays by itself and a way to run the game with a fixed
-time step. Godot 4 has the fixed step built in, and rsFrameRate can press the
-buttons. For your own C++ engine you add one command line option and one
-`printf`.
+You need a way to run the game with a fixed time step. Godot 4 has that built in,
+and one command plays every scene of a project. For your own C++ engine you add one
+command line option and one `printf`, and the game has to play by itself.
 
-It does not measure performance, and it can't judge a value you don't list.
+It does not measure performance, and it only judges what happened while it played.
 
 ## Get it
 
@@ -74,7 +73,44 @@ command = build/arena --headless --scenario bots --fps {fps}
 
 ## A Godot 4 project
 
-Godot 4.3 or newer.
+Godot 4.3 or newer. Start with the whole project, for which you don't have to write anything:
+
+```
+rsframerate project --godot /path/to/godot my-game
+```
+
+It plays every scene for three seconds at 60 and 240 FPS, twice each, and presses the actions of your
+input map one after the other. Then it looks closer at what differs, and names the scripts:
+
+```
+res://enemies/boss.gd, line 4
+in res://levels/castle.tscn, res://levels/cave.tscn
+DIFFERENT    boss_health
+                        60 FPS     240 FPS
+    at 0.025 s          40.075        40.3
+    at the end              49          76
+```
+
+Below each one is a scenario that shows it again. Save it as a `.rsfr` file in the project folder, and you can
+check your repair with it, or keep it as a test. The next part is about these files.
+
+- Everything happens in a copy of the project in the temporary folder, which is removed at the end. The copy needs as
+  much space as the project without its `.git`. You don't have to import the project first.
+- The code of your game does run, in every scene. What it does outside of the project, such as a request to a server, is not held back.
+- The report lists every scene that was not judged, with the reason. A menu mostly has nothing that moves. When a scene
+  is paused until somebody presses a button, the tool presses the one with the focus.
+- Actions with `pause`, `menu`, `quit`, `exit`, `escape`, `restart`, `reset`, `reload` or `fullscreen` in the name are not pressed. Neither
+  is what doesn't fit into the time. The report names them. Keys and the mouse are not used, only actions.
+- Scenes in `addons` are left out.
+- `--scenes levels/` plays only the scenes with that in their path. `*` and `?` work too, and it may be there several times.
+- `--seconds 5` plays longer, `--jobs 4` at the same time, and `--json FILE` writes the results for scripts.
+- Exit code 1 means that a script was named, 0 that none was, and 2 that no scene could be judged. Small differences and those without a script
+  are listed at the end and don't count.
+
+### A scenario of your own
+
+A file says which scene, which buttons and which values matter. That finds what only happens later in a level, and
+it compares four rates.
 
 ```ini
 [run]
@@ -101,9 +137,9 @@ for a game that makes them while it runs. Actions are the ones from your input m
 Input times must fall on a frame at every rate. With the default rates that means
 multiples of 1/6 second, and the tool tells you the nearest one if you miss.
 
-Nothing is added to the project. A few small scripts go to a temporary folder and are
+The tool adds nothing to the project. A few small scripts go to a temporary folder and are
 passed to Godot with `--script`. Each run gets its own empty `user://`, so your
-save games stay out of it. The project has to be imported once
+save games stay out of it. For a scenario the project has to be imported once
 (`godot --headless --import`).
 
 ### Don't know what to watch?
@@ -208,7 +244,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v1.0.1
+- uses: Revengesuzuki/rsFrameRate@v2.0.0
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -318,6 +354,8 @@ or an empty file, but no other one.
   it was the changed one and no other. In one two scripts were named, and the right one was one of them. Eight times
   there was no name. A round before that, with 24 other games and 94 mistakes, had 80 right, 3 with a second name and
   11 without one, and the search was changed after it.
+- `rsframerate project` in 30 open source Godot games with 396 scenes. 137 scenes could be judged, and in most others nothing moved. It named four places, all
+  rightly. Of 72 mistakes put into copies, one at a time, it found 68. In the 30 games before, two of eleven places were wrong, and the rules were changed after that.
 - 98 scenarios with a restart put into 49 Godot projects while a key is held. 79 had a
   finding with version 0.2.5. Five have one now: two are right, and three are false alarms.
 - 66 scenarios with slow motion put into 33 Godot projects. 48 had a finding with version
@@ -375,6 +413,8 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
   `reload_current_scene()` for example. A game that puts its nodes back by itself in a
   drawn frame can still give a false alarm. So can animations and timers that follow the
   drawn frames after a restart.
+- `rsframerate project` sees three seconds of each scene. What takes longer, or needs a key that is no action, stays unseen, so no finding
+  is no proof. If the tool is ended with `kill -9`, the copy stays in the temporary folder, in `rsframerate-...`.
 - Slow motion that fades in or out asks for another time scale in every frame. Such changes
   can't be moved, and one physics step more or less before them can move a landing. While
   the game is slow, a difference that disappears again right after it is easy to miss.

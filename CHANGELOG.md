@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 - 1 January 2027
+
+- New: `rsframerate project FOLDER` plays every scene of a Godot project without a scenario. It presses the actions of the input map, compares 60 and
+  240 FPS, and names the scripts that depend on the frame rate, with the line, the values and the scenes. Below each one is a scenario that shows it
+  again. In 30 open source games it found 68 of 72 mistakes that were put in one at a time and changed something in the
+  played time. It named four places in the unchanged games, and the code is wrong in all four. 137 of their 396 scenes could be judged.
+- It works in a copy in the temporary folder, so the game can't write into the project, and the project doesn't have to be imported first.
+- Every scene that could not be judged is in the report with the reason. When a scene is paused behind a menu, the button with the focus is pressed.
+- `--scenes`, `--seconds`, `--jobs`, `--godot` and `--json` go with it. Scenarios, their results and the action are as before.
+
 ## 1.0.1 - 31 December 2026
 
 - Links in a Godot project that lead back into it sent the search for the script around in circles until the timeout. The same happened with
