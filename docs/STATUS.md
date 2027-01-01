@@ -1,6 +1,6 @@
 # Status
 
-Last updated 1 January 2027. Version 2.0.0 is released. The repository is public.
+Last updated 1 January 2027. Version 3.0.0 is released. The repository is public.
 
 ## Done
 
@@ -11,6 +11,8 @@ Last updated 1 January 2027. Version 2.0.0 is released. The repository is public
   code never depends on what it finds.
 - The search for the script behind a difference (`src/cause.cpp`, `RsFrameRateSteps` in the probe).
 - `rsframerate project` plays every scene without a scenario (`src/project.cpp`), in a copy that it imports itself.
+- `rsframerate record` (also in `src/project.cpp`, `RsFrameRateRecorder` in the probe, `runLive` in the runner) opens a copy of the game in a window, writes down what the window
+  gets, and plays that at two rates.
 - `action.yml`, a composite action. It builds the tool, can download Godot and writes
   the report into the job summary.
 - When two runs of a Godot scenario disagree, the report says whether random numbers are
@@ -30,12 +32,15 @@ Last updated 1 January 2027. Version 2.0.0 is released. The repository is public
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
   that was repeated for 0.2.14, the sanitizers with GCC. With Godot 4.5 the Linux program from that release was used.
   For 1.0.0 it was GCC with Godot 4.3 and 4.8, the sanitizers with 4.8, and Clang. For 1.0.1 the same without Clang. For 2.0.0 the
-  sanitizers and Godot 4.3 ran the test for whole projects, and the large Godot test ran with 4.8 only.
+  sanitizers and Godot 4.3 ran the test for whole projects, and the large Godot test ran with 4.8 only. For 3.0.0 the same, and the test for recordings ran with the sanitizers
+  and Godot 4.3 and 4.8.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  2.0.0: all test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 61 on commit a5f449d. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
+  3.0.0: all test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 64 on commit 7e88dbe. The Godot tests may take 1000 seconds each. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
-- The published 2.0.0 files have the SHA-256 of the ones from that run, where each was unpacked
+- The window of `record` was opened on Linux, and on Windows Server 2022 by `tests/other_keys.py` in the workflow `harmless`, with a game of a few lines. On macOS the tests for it run without a window,
+  and nobody has tried one. Retina screens, several monitors, keyboards that are not American and a real graphics card were not tried anywhere.
+- The published 3.0.0 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -113,7 +118,7 @@ read from the code.
 
 Each one reads every file in `src/`, `action.yml` and the readme against the program, and tries broken, empty, very large and hostile
 input with the sanitizers. Since 1 January 2027 a main version needs no clean round
-of its own any more. The next full rounds come after 3.0.0. For 2.0.0 the new code and all older files were read once while it was measured. Damaged and very large projects were
+of its own any more. The next full rounds come after 3.0.0. For 2.0.0 the new code and all older files were read once while it was measured. For 3.0.0 only the new code was. Damaged and very large projects were
 not tried with `project`, apart from a broken scene, links in a circle and a temporary folder inside the project.
 
 - **31 December 2026, on 0.2.14: seven findings,** all fixed in 0.2.15 and listed in its changelog. One of them is that
@@ -1214,16 +1219,14 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. The feature for 3.0.0: record the input while somebody plays and write it as a scenario. Today `[input]` is written by hand, and it knows only actions
-   and mouse travel, so games that read keys or clicks stand still. Looked up again on 1 January 2027: there are more recorders for Godot than before, and all
-   play back in the same game at one frame rate. None was found that writes a scenario for several.
-3. Small things are in [PLAN.md](../PLAN.md).
+2. Small things are in [PLAN.md](../PLAN.md), for 3.1.
 
 Main versions come one after the other, and each has one large new feature. Fixes and checks come out with a small number.
 
 ### Plan for 3.0.0: play once, compare at every rate
 
-Decided on 1 January 2027 before the code. Nothing of it is built yet.
+Decided on 1 January 2027 before the code. Looked up before that: there are more recorders for Godot than before, and all
+play back in the same game at one frame rate. None was found that writes a scenario for several.
 
 - `rsframerate record FOLDER` starts the game with a window, in a copy as `project` does. Somebody plays, and closes it. Then the tool prints a scenario with what was pressed
   and the values that moved, and plays it at 60 and 240 FPS.
@@ -1231,7 +1234,49 @@ Decided on 1 January 2027 before the code. Nothing of it is built yet.
 - Input is put on frames of 60 FPS, so a recorded scenario has `rates = 60 240`. The default rates only share every sixth of a second.
 - First open question: does a recording lead to the same place when it is played again at 60 FPS? Random numbers and the real clock can change it. The tool has to compare
   the replay with what it recorded, and say so when they part.
-- The measurement is written down here before any run, with games that were not used before. `names` of the search that were used so far: the first 410 in the order of SHA-256.
+
+How it is going to work, decided before the code:
+
+- The game is recorded with the same fixed step that it is played with later, 60 FPS, and waits for the real clock after every frame. A machine that is too slow
+  gives slow motion and no other steps. So the steps of the replay are the same ones.
+- Only what the window of the game is given by the system is written down, and keys only while that window has the focus. Keys that go into a text field
+  of the game are not written at all. Nothing else is read: no keyboard hook, no list of pressed keys, no game controller.
+- The recorded values are compared with a replay at 60 FPS. The report says how many of them come out the same, and when the first one parts.
+- After that it goes on like `project` with a single scene.
+
+The measurement, written on 1 January 2027 before any run:
+
+- **Games:** Godot 4 games from GitHub that were never used here, found with other words (platformer, shooter, roguelike, survival, puzzle, arcade, fps) and put in the order of
+  SHA-256. Every game of the earlier search is left out. The first 10 are for building, the next 20 are only played when it is finished.
+- **Who plays:** a script with real key and mouse events of an X server, 15 seconds in the main scene: clicks on the screen, then WASD, arrows, space and mouse travel. Each game has its own
+  random order.
+- **The open question:** in how many games does everything that moved end at the same place in the replay, and does the tool say so in the others?
+- **Mistakes:** in each game where a script of the main scene does something in every frame, one mistake is put into it and the game is recorded again with the same player, because the saved scenario only
+  watches what it found before. Found: that script is named. The mistake is `* delta` replaced by a fixed number in `_process`, or a fixed step for the position or the rotation there.
+- **False alarms:** every finding in the unchanged games is read in the code.
+- **Keys of others:** while a recording runs, keys are typed into another window. None of them may be in the output or in any file of the tool.
+- **Good enough:** at least 70% of the recordings in which something moved lead to the same place, every other one is reported, at least 70% of the mistakes that change something are found, and no
+  more than one finding in ten is wrong.
+
+What changed against this plan while it was built with the first 10 games:
+
+- Mouse movement is one event for each frame of 60 FPS and comes at the same moment at every rate. Spread over the frames in between, a click could come before the mouse is there.
+- A game that asks where the mouse is gets the place of that moment in a window, before the event comes. So the place at the end of each frame is written down too.
+- The scripts of the game get the mouse mode that they asked for, in memory. Without that no first-person game looks around in a replay.
+- A variable that holds the time of a frame, and scripts in `addons`, no longer make a finding, in `project` too.
+- The games with 3D scenes were drawn at 480 by 270, because there is no graphics card here. Some still ran at 4 to 10 FPS, so less than 15 seconds were recorded.
+
+What came out with the next 20 games, on 1 January 2027, each recorded once:
+
+- **The open question:** in 17 games something moved. In 14 every value was at the same place at the end of the replay, in 13 of them all the time. That is 82%. The other three were reported. In one all nodes were gone
+  one frame earlier, in the others single objects went another way. All three ran in slow motion. Why they part was not looked into.
+- **Findings in the unchanged games:** two, and both are right after reading the code: an animation that goes on after ten drawn frames, and a speed that grows by a part of itself in every frame.
+- **Mistakes:** ten games had a script that could be changed. In two the change had no effect in the played time. The other eight were found.
+- **Keys of others:** `tests/other_keys.py` types into two windows. None of the keys for the other one was in the output or in a file of the tool.
+- **What it leaves behind:** run 11 of `harmless` passed on all three systems. Runs 7 to 10 failed on Windows. Three times the folder of a recording stayed in the temporary one, because with a window Godot
+  writes a shader cache whose names are longer than Windows allows for most programs. The tool removes such files now.
+- After the measurement the last tenth of a second of a recording was cut off. In one game the script had clicked on its button to quit, and the scenario was over too soon. Five of the games were recorded again with that.
+- Nobody has played by hand, and a real graphics card was not used. Games with a server or several players were not looked for.
 
 ### Plan for 2.0.0: a whole project without a scenario
 
