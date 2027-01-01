@@ -437,7 +437,8 @@ or an empty file, but no other one.
   was found. The options above also work in a packaged Unreal 4.27 game.
 
 The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
-(ARM). The games above were only tried on Linux. Unity and Godot 3 are not supported.
+(ARM). The games above were only tried on Linux. A recording in a real window was tried with a small game on Linux and Windows. **On macOS
+nobody has opened the window of `record` yet.** There it is only tested without one. Unity and Godot 3 are not supported.
 
 ## Known limits
 
