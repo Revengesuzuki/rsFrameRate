@@ -16,6 +16,14 @@ void importProject(const std::string& godot, const std::filesystem::path& projec
 // Runs the scenario twice at every rate. A run that failed carries its error.
 std::vector<Recording> runAll(const Config& config);
 
+// Opens the game in a window and lets somebody play until the window is closed or `seconds` are over. It has the
+// fixed step of the reference rate and waits for the clock. Everything that moves is recorded, and the input.
+// Without `window` there is only what the game sends to itself.
+Recording runLive(const Config& config, bool window);
+
+// A single run at the reference rate.
+Recording runOnce(const Config& config);
+
 // One more run for each of `rates` and the reference rate, at the faster of the two. Every
 // change of the scene or of the time scale comes when it did at the slower one. Only for Godot.
 std::vector<Recording> runMovedChanges(const Config& config, const std::vector<Recording>& runs,

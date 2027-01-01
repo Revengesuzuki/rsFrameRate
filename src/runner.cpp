@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <fstream>
@@ -117,6 +118,8 @@ std::string extraOf(const Config& c, const Recording& run) {
 
 std::string probeSettings(const Config& c, const Recording& run) {
     std::string s = "{\"fps\":" + std::to_string(run.rate) + ",\"seconds\":" + exact(c.seconds) +
+                    ",\"live\":" + (run.live ? "true" : "false") + ",\"devices\":" + (!run.live && c.hasDevices() ? "true" : "false") +
+                    ",\"window\":[" + std::to_string(c.width) + "," + std::to_string(c.height) + "]" +
                     ",\"seed\":" + std::to_string(seedOf(c, run)) + ",\"scene\":" + jsonString(c.scene) +
                     ",\"scan\":" + (c.scan ? "true" : "false") + ",\"delay\":" + (run.repeat == 1 ? "2000" : "0") + ",\"scenes\":[";
     for (std::size_t i = 0; i < run.sceneChanges.size(); ++i) s += (i ? "," : "") + exact(run.sceneChanges[i]);
@@ -138,12 +141,13 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"input\":[";
     for (std::size_t i = 0; i < c.input.size(); ++i) {
         const auto& e = c.input[i];
-        const char* kind = e.kind == InputEvent::Press     ? "press"
-                           : e.kind == InputEvent::Release ? "release"
-                                                           : "mouse";
-        s += std::string(i ? "," : "") + "{\"t\":" + exact(e.t) + ",\"kind\":\"" + kind +
-             "\",\"action\":" + jsonString(e.action) + ",\"x\":" + exact(e.x) + ",\"y\":" + exact(e.y) +
-             ",\"seconds\":" + exact(e.seconds) + "}";
+        constexpr const char* kinds[] = {"press", "release", "mouse", "key down", "key up", "button down", "button up", "mouse at"};
+        s += std::string(i ? "," : "") + "{\"t\":" + exact(e.t) + ",\"kind\":\"" + kinds[e.kind] + "\"";
+        if (!e.action.empty()) s += ",\"action\":" + jsonString(e.action);
+        if (e.kind == InputEvent::KeyDown || e.kind == InputEvent::KeyUp) s += ",\"label\":" + jsonString(e.label.empty() ? e.action : e.label);
+        if (e.kind == InputEvent::Mouse || e.kind == InputEvent::MouseAt)
+            s += ",\"x\":" + exact(e.x) + ",\"y\":" + exact(e.y) + ",\"seconds\":" + exact(e.seconds) + ",\"at\":[" + exact(e.atX) + "," + exact(e.atY) + "]";
+        s += "}";
     }
     return s + "]}";
 }
@@ -163,12 +167,13 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const auto env = userFolders(home);
     const std::string program = programPath(c.godot, c.dir);
     std::vector<std::string> command = {
-        program, "--headless", "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
+        program, "--path", project.string(), "--fixed-fps", std::to_string(run.rate),
         "--script", (temp / "start.gd").string(), "--", settings.string(), output.string(),
         (temp / "probe.gd").string(), std::to_string(seedOf(c, run))};
+    if (!run.window) command.insert(command.begin() + 1, "--headless");
     int places = std::max(0, dealOf(run) - (kDealtByPlace - kDealt));
     if (places == 0 && run.repeat >= kMoreDeals && run.repeat < kStepped) places = -1;
-    if (c.fixSeeds || places != 0 || run.repeat >= kStepped) {
+    if (c.fixSeeds || places != 0 || run.repeat >= kStepped || (!run.live && c.hasDevices())) {
         command.push_back((temp / "scripts.gd").string());
         command.push_back(c.fixSeeds ? "seeds" : "no seeds");
         command.push_back(std::to_string(places));
@@ -176,10 +181,12 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     }
 
     Tail tail;
+    const auto began = std::chrono::steady_clock::now();
     const auto r = runProcess(command, project, env, c.timeout,
                               [&](std::string_view line) { tail.add(line); });
 
     run.hung = r.timedOut;
+    run.realSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     bool done = false;
     std::string error, broken;
     std::map<std::string, std::string> paths;  // the short names a scan uses
@@ -190,6 +197,14 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     for (std::string line; std::getline(in, line);) {
         if (line == "done") done = true;
         else if (line == "paused") run.paused = true;
+        else if (run.live && (line.starts_with("input ") || line.starts_with("window "))) {
+            const auto from = line.find(' ') + 1, to = line.find(' ', from);
+            if (to != std::string::npos)
+                (line[0] == 'i' ? run.input : run.windows).emplace_back(static_cast<int>(toNumber(line.substr(from, to - from)).value_or(0)), line.substr(to + 1));
+        }
+        else if (line.starts_with("without ")) run.notRecorded.insert(line.substr(8));
+        else if (line.starts_with("plays ")) run.scene = line.substr(6);
+        else if (line.starts_with("took ")) run.realSeconds = toNumber(line.substr(5)).value_or(0);
         else if (line.starts_with("error ")) error = plain(line.substr(6));
         else if (line.starts_with("value ")) {
             const auto a = line.find('\t'), b = line.find('\t', a + 1);
@@ -329,6 +344,20 @@ std::vector<Recording> runAll(const Config& config) {
             for (Recording& r : runs)
                 if (r.error.empty()) r.error = plain(name) + ": no node at '" + plain(path) + "'";
     return runs;
+}
+
+Recording runLive(const Config& config, bool window) {
+    std::vector<Recording> runs{planned(config.reference, 0)};
+    runs[0].live = true;
+    runs[0].window = window;
+    play(config, runs);
+    return std::move(runs[0]);
+}
+
+Recording runOnce(const Config& config) {
+    std::vector<Recording> runs{planned(config.reference, 0)};
+    play(config, runs);
+    return std::move(runs[0]);
 }
 
 std::vector<Recording> runMovedChanges(const Config& config, const std::vector<Recording>& runs,

@@ -59,8 +59,34 @@ InputEvent parseInput(double t, std::string_view text, int line) {
         e.x = number(w[1], line);
         e.y = number(w[2], line);
         e.seconds = positive(w[4], line);
+    } else if (w.size() == 6 && w[0] == "mouse" && w[3] == "at") {
+        e.kind = InputEvent::MouseAt;
+        e.x = number(w[1], line);
+        e.y = number(w[2], line);
+        e.atX = number(w[4], line);
+        e.atY = number(w[5], line);
+    } else if (w.size() == 3 && (w[0] == "press" || w[0] == "release") && w[1] == "button") {
+        e.kind = w[0] == "press" ? InputEvent::ButtonDown : InputEvent::ButtonUp;
+        e.action = w[2];
+        if (std::find(std::begin(kMouseButtons), std::end(kMouseButtons), e.action) == std::end(kMouseButtons)) {
+            std::string all;
+            for (const char* b : kMouseButtons) all += (all.empty() ? "" : ", ") + std::string(b);
+            fail(line, "'" + plain(e.action) + "' is no mouse button; there are " + all);
+        }
+    } else if (w.size() >= 3 && (w[0] == "press" || w[0] == "release") && w[1] == "key") {
+        e.kind = w[0] == "press" ? InputEvent::KeyDown : InputEvent::KeyUp;
+        bool label = false;
+        for (std::size_t i = 2; i < w.size(); ++i) {
+            if (w[i] == "as" && !label && !e.action.empty()) {
+                label = true;
+                continue;
+            }
+            std::string& name = label ? e.label : e.action;
+            name += (name.empty() ? "" : " ") + w[i];
+        }
+        if (label && e.label.empty()) fail(line, "expected the name of a key after 'as'");
     } else {
-        fail(line, "expected 'press ACTION', 'release ACTION' or 'mouse X Y over SECONDS'");
+        fail(line, "expected 'press ACTION', 'press key KEY', 'press button BUTTON', the same with 'release', 'mouse X Y over SECONDS' or 'mouse X Y at X Y'");
     }
     return e;
 }
@@ -115,6 +141,10 @@ const Allowance& Config::allowanceFor(const std::string& value) const {
         if (const auto it = allow.find(value.substr(0, dot)); it != allow.end()) return it->second;
     if (const auto it = allow.find("*"); it != allow.end()) return it->second;
     return standard;
+}
+
+bool Config::hasDevices() const {
+    return std::any_of(input.begin(), input.end(), [](const InputEvent& e) { return e.kind > InputEvent::Mouse; });
 }
 
 std::vector<std::string> splitCommand(std::string_view s) {
@@ -217,6 +247,11 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         else if (key == "seconds") {
             c.seconds = positive(value, lineNo);
             boundaries.emplace_back(c.seconds, lineNo);
+        } else if (key == "window") {
+            const auto w = splitWords(value);
+            if (w.size() != 2) fail(lineNo, "window needs a width and a height");
+            c.width = whole(w[0], lineNo, 1, 16384);
+            c.height = whole(w[1], lineNo, 1, 16384);
         } else if (key == "seed") c.seed = whole(value, lineNo, 0, 2147483647);
         else if (key == "find_script") {
             if (value != "yes" && value != "no") fail(lineNo, "find_script must be 'yes' or 'no'");
@@ -230,7 +265,7 @@ Config parseConfig(std::string_view text, const std::filesystem::path& dir) {
         c.reference = c.rates.front();
     }
     if (c.engine == Config::Command) {
-        for (const char* key : {"project", "godot", "scene", "seconds", "seed", "find_script"})
+        for (const char* key : {"project", "godot", "scene", "seconds", "window", "seed", "find_script"})
             if (const auto it = set.find(key); it != set.end())
                 fail(it->second, "'" + it->first + "' only works with engine = godot");
         if (c.command.empty()) throw ConfigError("[run] needs a command");

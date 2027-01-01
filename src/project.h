@@ -4,11 +4,13 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "compare.h"
+#include "recording.h"
 
 namespace rsfr {
 
@@ -18,6 +20,15 @@ struct ProjectOptions {
     std::vector<std::string> scenes;  // which ones, see matches(). Empty for all
     double seconds = 3;        // of game time for each scene
     int jobs = 0;              // 0: half of the processors, but no more than 4
+};
+
+struct RecordOptions {
+    std::filesystem::path folder;  // with project.godot
+    std::string godot = "godot";
+    std::string scene;     // empty: the main scene
+    double seconds = 60;   // of game time, and then the window closes
+    int jobs = 0;
+    bool window = true;    // false for tests, where the game has to make the input itself
 };
 
 struct SceneResult {
@@ -32,7 +43,7 @@ struct ProjectValue {
     std::string scene, path, group;
     std::string name;  // in the scenario
     Report report;     // holds only this finding
-    bool slight = false;  // nothing is left of it when two frames of 30 FPS are allowed
+    bool slight = false;  // nothing is left of it when two frames of 30 FPS are allowed, or it is the time of a frame
 };
 
 // What one script, or a few together, do. Without a name it is a value that no script explains.
@@ -65,6 +76,36 @@ ProjectReport checkProject(const ProjectOptions& options, const std::function<vo
 
 std::string projectText(const ProjectReport& report);
 std::string projectJson(const ProjectReport& report, const std::string& folder);
+
+struct RecordReport {
+    // A value that came out another way when the recording was played again at the same rate.
+    struct Parted {
+        std::string path;
+        double t = 0, recorded = 0, replayed = 0;  // where it happened first
+        bool atEnd = false;                        // they are not the same at the end either
+    };
+    int rate = 0;
+    double seconds = 0, realSeconds = 0;
+    std::size_t inputs = 0;
+    std::set<std::string> notRecorded;
+    std::size_t moved = 0;       // values that moved while somebody played
+    std::vector<Parted> parted;  // the first one first
+    std::size_t othersAtEnd = 0;  // of them, those that are not the same at the end
+    std::string replayError;     // why it could not be played again
+    std::string scenario;
+    ProjectReport project;  // with the one scene
+
+    bool samePlace() const { return replayError.empty() && othersAtEnd == 0; }
+};
+
+// Opens a copy of the game in a window, lets somebody play, and compares what they did at two frame rates.
+RecordReport recordProject(const RecordOptions& options, const std::function<void(const std::string&)>& tell);
+
+// The values that moved in `live`, and those that are more than 1% of their range away in `again`, which has the same steps.
+std::vector<RecordReport::Parted> partedValues(const Recording& live, const Recording& again, std::size_t& moved);
+
+std::string recordText(const RecordReport& report);
+std::string recordJson(const RecordReport& report, const std::string& folder);
 
 // Is `pattern` somewhere in `text`? `*` stands for any text and `?` for one character.
 bool matches(std::string_view pattern, std::string_view text);

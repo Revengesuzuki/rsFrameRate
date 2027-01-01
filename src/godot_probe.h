@@ -52,6 +52,13 @@ func _initialize() -> void:
 // With deal -1 that is only so for a place that draws in one drawn frame after the other.
 inline constexpr const char* kGodotScripts = R"gd(extends Node
 
+class RsFrameRateMouse extends RefCounted:
+	# Without a window the mouse can't be captured, and a game that asks for that would leave the recorded
+	# mouse alone. So its scripts ask this instead.
+	var mode := 0
+	func set_mode(to: int) -> void:
+		mode = to
+
 # Makes the scripts in `names` do everything that belongs to a drawn frame only as often as the slowest rate
 # draws one, and with its delta time. What they do in physics steps stays as it is.
 class RsFrameRateSteps extends RefCounted:
@@ -313,6 +320,13 @@ func _init() -> void:
 		for m in RegEx.create_from_string("\\bvar\\s+(\\w+)\\s*:?\\s*=?\\s*RandomNumberGenerator\\b").search_all(texts[path]):
 			own[m.get_string(1)] = true
 	var changes := {}
+	var settings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	if settings.devices:
+		Engine.set_meta("rsframerate_mouse", RsFrameRateMouse.new())
+		var mouse := "Engine.get_meta('rsframerate_mouse')"
+		changes["(?<![\\w.])Input\\s*\\.\\s*mouse_mode(\\s*=(?!=))"] = mouse + ".mode$1"
+		changes["(?<![\\w.])Input\\s*\\.\\s*(?:mouse_mode\\b|get_mouse_mode\\s*\\(\\s*\\))"] = "(" + mouse + ".mode as Input.MouseMode)"
+		changes["(?<![\\w.])Input\\s*\\.\\s*set_mouse_mode\\s*\\("] = mouse + ".set_mode("
 	if args[5] == "seeds":
 		changes["\\bRandomNumberGenerator\\s*\\.\\s*new\\s*\\(\\s*\\)"] = \
 			"(str_to_var('Object(RandomNumberGenerator,\"seed\":%d)' % randi()) as RandomNumberGenerator)"
@@ -328,7 +342,6 @@ func _init() -> void:
 	var draw := RegEx.create_from_string("(?<![\\w.$%%])(?<!func )((?:\\w+\\.)*(?:%s)\\.)?" % ("|".join(own.keys()) if not own.is_empty() else "-") +
 		"(randf|randi|randf_range|randi_range|randfn|rand_weighted)\\s*\\(" +
 		"|\\.\\s*(pick_random)\\s*\\(\\s*\\)|(^\\s*|[:;]\\s*)([\\w.$\\[\\]]+)\\.(shuffle)\\s*\\(\\s*\\)")
-	var settings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	var inner := {}
 	if settings.steps != null:
 		var steps := RsFrameRateSteps.new()
@@ -486,7 +499,7 @@ func files(folder: String, kind: String, inside: Array = []) -> Array:
 	return found
 )gd";
 
-// In two pieces, because MSVC takes no more than 16380 bytes in one.
+// In pieces, because MSVC takes no more than 16380 bytes in one.
 inline constexpr const char* kGodotProbe = R"gd(extends RefCounted
 
 # A class of the game may have any short name, and two with the same one are an error.
@@ -521,6 +534,9 @@ class RsFrameRateProbe extends Node:
 	var dealer: Object  # when places have numbers of their own, see kGodotScripts
 	var steps_of: Object  # when some scripts are held, see RsFrameRateSteps in kGodotScripts
 	var timers := {}  # with cfg.deal: how many timers had the same place in the tree
+	var recorder: RefCounted  # when somebody plays
+	var down := {}  # keys and mouse buttons of the scenario that are held
+	var hand := Vector2()  # where its mouse is in the window
 
 	# This comes after the _ready of every autoload, and those may set the physics rate.
 	func _ready() -> void:
@@ -537,6 +553,12 @@ class RsFrameRateProbe extends Node:
 			Engine.remove_meta("rsframerate")
 		if steps_of != null:
 			Engine.remove_meta("rsframerate_steps")
+		if Engine.has_meta("rsframerate_mouse"):
+			Engine.remove_meta("rsframerate_mouse")
+		if recorder != null and out.is_open():  # the window was closed, or the game quit
+			recorder.end()
+			out.store_line("done")
+			out.close()
 
 	func fail(text: String) -> void:
 		out.store_line("error " + text)
@@ -558,6 +580,12 @@ class RsFrameRateProbe extends Node:
 		if not packed is PackedScene:
 			fail("can't load the scene '%s'" % path)
 			return
+		if cfg.window[0] > 0:
+			get_tree().root.size = Vector2i(cfg.window[0], cfg.window[1])
+		if cfg.live:
+			out.store_line("plays " + packed.resource_path)
+			recorder = RsFrameRateRecorder.new()
+			recorder.begin(self, get_tree().root)
 		base = Engine.time_scale
 		wanted = base
 		placed = base
@@ -716,6 +744,9 @@ class RsFrameRateProbe extends Node:
 			if e.kind == "mouse":
 				mice.append({"start": n + shift, "seconds": e.seconds, "way": Vector2(e.x, e.y), "done": 0.0, "last": 0.0})
 				continue
+			if e.kind in ["key down", "key up", "button down", "button up", "mouse at"]:
+				Input.parse_input_event(device_event(e))
+				continue
 			if not InputMap.has_action(e.action):
 				fail("the project has no input action '%s'" % e.action)
 				return
@@ -736,6 +767,48 @@ class RsFrameRateProbe extends Node:
 				m.last = part - m.done
 				m.done = part
 				Input.parse_input_event(move)
+
+	func key_code(text: String) -> int:
+		return text.substr(1).to_int() if text.length() > 1 and text.begins_with("#") else OS.find_keycode_from_string(text)
+
+	func device_event(e: Dictionary) -> InputEvent:
+		var event: InputEventWithModifiers
+		if e.kind.begins_with("key"):
+			event = InputEventKey.new()
+			event.physical_keycode = key_code(e.action)
+			event.keycode = key_code(e.label)
+			event.key_label = event.keycode
+			event.pressed = e.kind == "key down"
+			if event.physical_keycode == KEY_NONE:
+				fail("there is no key '%s'" % e.action)
+			elif event.pressed:
+				down[event.keycode] = true
+			else:
+				down.erase(event.keycode)
+		else:
+			if e.kind == "mouse at":
+				hand = Vector2(e.at[0], e.at[1])
+				event = InputEventMouseMotion.new()
+				event.relative = Vector2(e.x, e.y)
+				event.screen_relative = event.relative
+			else:
+				event = InputEventMouseButton.new()
+				event.button_index = ["left", "right", "middle", "wheel_up", "wheel_down", "wheel_left", "wheel_right", "extra1", "extra2"].find(e.action) + 1
+				event.pressed = e.kind == "button down"
+				if event.pressed:
+					down[e.action] = 1 << (event.button_index - 1)
+				else:
+					down.erase(e.action)
+			event.position = hand
+			event.global_position = hand
+			for button in down:
+				if button is String:
+					event.button_mask |= down[button]
+		event.shift_pressed = down.has(KEY_SHIFT)
+		event.ctrl_pressed = down.has(KEY_CTRL)
+		event.alt_pressed = down.has(KEY_ALT)
+		event.meta_pressed = down.has(KEY_META)
+		return event
 
 	func mouse_part(m: Dictionary, frame: int, rate: int) -> float:
 		return clampf((mouse_time(frame, rate) - float(m.start) / fps) / m.seconds, 0.0, 1.0)
@@ -935,6 +1008,8 @@ class RsFrameRateProbe extends Node:
 			bodies += scene.find_children("*", "CharacterBody2D", true, false)
 			if bodies.any(func(b): return b.is_processing()):
 				physics_moves = bodies.any(func(b): return b.is_physics_processing())
+		if recorder != null:
+			recorder.frame_over()
 		n += 1
 		t += unscaled(delta)
 		scales = [Engine.time_scale]
@@ -947,7 +1022,9 @@ class RsFrameRateProbe extends Node:
 			for w in cfg.watch:
 				if not checked.has(w.name):
 					out.store_line("missing " + w.name)
-			if cfg.deal == 0:
+			if recorder != null:
+				recorder.end()
+			elif cfg.deal == 0:
 				write_seeds()
 			if dealer != null:
 				for path in dealer.loose:
@@ -970,7 +1047,138 @@ class RsFrameRateProbe extends Node:
 		# differs between the two runs instead of looking like a frame rate bug.
 		if cfg.delay > 0:
 			OS.delay_usec(int(cfg.delay))
+		if recorder != null:
+			recorder.wait()
 
+)gd" R"gd(# Writes down what the window of the game gets while somebody plays. It asks the system for nothing: no key that goes to another
+# program comes here. Keys that are typed into a text field of the game are left out, because they may be a name or a password.
+class RsFrameRateRecorder extends RefCounted:
+	const BUTTONS := ["left", "right", "middle", "wheel_up", "wheel_down", "wheel_left", "wheel_right", "extra1", "extra2"]
+	var probe: Node
+	var root: Window
+	var held := {}  # the text behind "press", for what is held now, and what asks Godot if it is
+	var hand := Vector2(-1, -1)
+	var way := Vector2()
+	var moved := false
+	var size := Vector2i()
+	var left_out := {}
+	var began := 0  # the real time when the scene began, in microseconds
+	var due := 0  # when the next frame may begin
+
+	func begin(from: Node, window: Window) -> void:
+		probe = from
+		root = window
+		root.window_input.connect(seen)
+		look()
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+
+	func write(text: String) -> void:
+		probe.out.store_line("input %d %s" % [probe.n, text])
+
+	func without(what: String) -> void:
+		if not left_out.has(what):
+			left_out[what] = true
+			probe.out.store_line("without " + what)
+
+	func change(what: String, pressed: bool, asks := Callable()) -> void:
+		if pressed == held.has(what):
+			return
+		move()
+		if pressed:
+			held[what] = asks
+		else:
+			held.erase(what)
+		write(("press " if pressed else "release ") + what)
+
+	# All mouse events since the last frame or the last button are one.
+	func move() -> void:
+		if moved:
+			write("mouse %s %s at %s %s" % [number(way.x), number(way.y), number(hand.x), number(hand.y)])
+		moved = false
+		way = Vector2()
+
+	# A game that asks where the mouse is gets the place of this moment, and the event only comes before the next
+	# frame. In the replay both come from the event.
+	func look() -> void:
+		if not root.has_focus() or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name() == "headless":
+			return
+		var place := Vector2(DisplayServer.mouse_get_position() - DisplayServer.window_get_position())
+		if place.distance_to(hand) > 1.5 and Rect2(Vector2(), root.size).has_point(place):
+			hand = place
+			moved = true
+
+	func number(x: float) -> String:
+		return JSON.stringify(x, "", false, true).trim_suffix(".0")
+
+	func seen(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			way += event.relative
+			hand = event.position
+			moved = true
+		elif event is InputEventMouseButton:
+			if event.position != hand:
+				hand = event.position
+				moved = true
+			if event.button_index >= 1 and event.button_index <= BUTTONS.size():
+				change("button " + BUTTONS[event.button_index - 1], event.pressed, Input.is_mouse_button_pressed.bind(event.button_index))
+		elif event is InputEventKey:
+			if event.echo:
+				return
+			var what := "key " + key_name(event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode)
+			if event.physical_keycode != KEY_NONE and event.keycode != event.physical_keycode and event.keycode != KEY_NONE:
+				what += " as " + key_name(event.keycode)
+			if not event.pressed:
+				change(what, false)
+			elif typing():
+				without("keys that went into a text field")
+			elif root.has_focus() or DisplayServer.get_name() == "headless":
+				change(what, true, Input.is_physical_key_pressed.bind(event.physical_keycode) if event.physical_keycode != KEY_NONE else Input.is_key_pressed.bind(event.keycode))
+		elif event is InputEventJoypadButton or event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
+			without("a game controller")
+		elif event is InputEventScreenTouch:
+			without("touches")
+
+	func key_name(code: int) -> String:
+		var text := OS.get_keycode_string(code)
+		return text if OS.find_keycode_from_string(text) == code and not " as " in text and not text.begins_with("#") else "#%d" % code
+
+	func typing() -> bool:
+		var views := root.find_children("*", "Viewport", true, false)
+		views.append(root)
+		for view in views:
+			var field: Control = view.gui_get_focus_owner()
+			if field != null and (field is LineEdit or field is TextEdit) and field.editable and field.is_visible_in_tree():
+				return true
+		return false
+
+	func frame_over() -> void:
+		# Godot lets go of everything a moment after another window got the focus, and there is no event for that.
+		for what in held.keys():
+			if not held[what].call():
+				change(what, false)
+		look()
+		move()
+		if root.size != size:
+			size = root.size
+			probe.out.store_line("window %d %d %d" % [probe.n, size.x, size.y])
+
+	# The steps of the game are always the same, so it is only held back here. When a frame takes too long the
+	# game is slower for a moment.
+	func wait() -> void:
+		var now := Time.get_ticks_usec()
+		if began == 0:
+			began = now
+			due = now
+		due += 1000000 / probe.fps
+		if now < due:
+			OS.delay_usec(due - now)
+		elif now > due + 100000:
+			due = now
+
+	func end() -> void:
+		probe.out.store_line("took %f" % ((Time.get_ticks_usec() - began) / 1e6))
+
+# The rest is not part of a class.
 func begin(tree: SceneTree) -> void:
 	var args := OS.get_cmdline_user_args()
 	var root := tree.root

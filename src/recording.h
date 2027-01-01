@@ -5,6 +5,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "config.h"
@@ -73,6 +74,13 @@ struct Recording {
     std::vector<TimeScale> timeScales;  // what the game asked for
     std::set<std::string> missing;  // watched nodes that never came
     bool paused = false;  // in a scan: the game was paused at the end
+    bool live = false;    // somebody plays it
+    bool window = false;
+    std::vector<std::pair<int, std::string>> input;  // of a live run: the frame, and what comes behind the = in [input]
+    std::vector<std::pair<int, std::string>> windows;  // from which frame on the window had that size
+    std::set<std::string> notRecorded;  // what else was used
+    std::string scene;  // the one that was played
+    double realSeconds = 0;  // how long it took
     std::string error;  // set when the run can't be used
     bool hung = false;  // the reason is that it did not end
 

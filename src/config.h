@@ -33,13 +33,18 @@ struct Allowance {
 };
 
 struct InputEvent {
-    enum Kind { Press, Release, Mouse };
+    enum Kind { Press, Release, Mouse, KeyDown, KeyUp, ButtonDown, ButtonUp, MouseAt };
     double t = 0;
     Kind kind = Press;
-    std::string action;
+    std::string action;     // or the key as Godot calls it, or one of kMouseButtons
+    std::string label;      // what is printed on the key, if that is something else
     double x = 0, y = 0;    // mouse travel in pixels
     double seconds = 0;     // how long the mouse travel takes
+    double atX = 0, atY = 0;  // for MouseAt: where the mouse is in the window after that
 };
+
+// In the order of Godot, which begins to count at 1.
+constexpr const char* kMouseButtons[] = {"left", "right", "middle", "wheel_up", "wheel_down", "wheel_left", "wheel_right", "extra1", "extra2"};
 
 struct Config {
     enum Engine { Command, Godot };
@@ -57,6 +62,7 @@ struct Config {
     std::filesystem::path project = ".";
     std::string scene;  // empty: the project's main scene
     double seconds = 0;
+    int width = 0, height = 0;  // of the window, or 0 for what the project says
     long long seed = 1;
     std::vector<std::pair<std::string, std::string>> watch;  // name, node path:property
     std::vector<InputEvent> input;
@@ -68,6 +74,8 @@ struct Config {
     std::map<std::string, Allowance> allow;  // "*" replaces the default
 
     const Allowance& allowanceFor(const std::string& value) const;
+    // Keys, mouse buttons or a place of the mouse, and not only actions.
+    bool hasDevices() const;
 };
 
 struct ConfigError : std::runtime_error {

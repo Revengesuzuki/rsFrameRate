@@ -25,6 +25,8 @@ constexpr const char* kUsage =
     "usage: rsframerate [--json FILE] SCENARIO...\n"
     "       rsframerate scan SCENARIO\n"
     "       rsframerate project [--godot FILE] [--seconds N] [--scenes PATTERN]... [--jobs N] [--json FILE] FOLDER\n"
+    "       rsframerate record [--godot FILE] [--scene FILE] [--seconds N] [--save FILE] [--jobs N] [--json FILE]\n"
+    "                          [--no-window] FOLDER\n"
     "       rsframerate --version\n"
     "\n"
     "Runs each scenario at several frame rates and compares the values it reports.\n"
@@ -35,7 +37,11 @@ constexpr const char* kUsage =
     "\n"
     "project plays every scene of a Godot project without a scenario, in a copy, and\n"
     "names the scripts that depend on the frame rate.\n"
-    "Exit code: 0 none found, 1 at least one, 2 no scene could be judged.\n";
+    "Exit code: 0 none found, 1 at least one, 2 no scene could be judged.\n"
+    "\n"
+    "record opens a copy of a Godot game in a window. You play, close it, and get a scenario\n"
+    "with what you pressed there. It is compared at 60 and 240 FPS, with the same exit codes.\n"
+    "--no-window is for tests: only what the game sends to itself is recorded.\n";
 
 int runScan(const std::string& file) {
     try {
@@ -120,6 +126,65 @@ int runProject(int argc, char** argv) {
     }
 }
 
+int runRecord(int argc, char** argv) {
+    rsfr::RecordOptions options;
+    std::string jsonFile, saveFile;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (!a.starts_with("-")) {
+            if (!options.folder.empty() || a.empty()) return wrongOption("record takes one folder");
+            options.folder = a;
+            continue;
+        }
+        if (a == "--no-window") {
+            options.window = false;
+            continue;
+        }
+        if (a != "--godot" && a != "--seconds" && a != "--scene" && a != "--save" && a != "--jobs" && a != "--json") return wrongOption("unknown option " + a);
+        if (i + 1 >= argc) return wrongOption(a + " needs a value");
+        const std::string value = argv[++i];
+        const auto number = rsfr::toNumber(value);
+        if (a == "--godot") options.godot = value;
+        else if (a == "--scene") options.scene = value;
+        else if (a == "--save") saveFile = value;
+        else if (a == "--json") jsonFile = value;
+        else if (!number || *number < 1 || *number > (a == "--jobs" ? 64 : 600) || *number != static_cast<int>(*number))
+            return wrongOption(a + " takes a whole number from 1 to " + (a == "--jobs" ? "64" : "600"));
+        else if (a == "--jobs") options.jobs = static_cast<int>(*number);
+        else options.seconds = *number;
+    }
+    if (options.folder.empty()) return wrongOption("record needs a folder");
+    if (refused(jsonFile)) return 2;
+    std::error_code ignored;
+    if (!saveFile.empty() && std::filesystem::exists(std::filesystem::symlink_status(saveFile, ignored))) {
+        std::fprintf(stderr, "%s is already there, and --save replaces no file\n", shown(saveFile).c_str());
+        return 2;
+    }
+    const std::string folder = options.folder.string();
+    try {
+        const auto report = rsfr::recordProject(options, [](const std::string& line) {
+            std::fprintf(stderr, "    %s\n", rsfr::plain(line, kLongPath).c_str());
+        });
+        bool saved = false;
+        if (!saveFile.empty()) {
+            // Somebody may have made the file in the meantime.
+            if (std::FILE* out = std::fopen(saveFile.c_str(), "wbx")) {
+                saved = std::fputs(report.scenario.c_str(), out) >= 0;
+                saved = std::fclose(out) == 0 && saved;
+            }
+            if (!saved) std::fprintf(stderr, "can't write %s, so the scenario is here\n", shown(saveFile).c_str());
+        }
+        if (!saved) std::printf("%s\n", report.scenario.c_str());
+        std::printf("%s", rsfr::recordText(report).c_str());
+        if (saved) std::printf("The scenario is in %s. Keep it in the project folder, and rsframerate plays it again.\n", shown(saveFile).c_str());
+        const bool wrote = writeJson(jsonFile, rsfr::recordJson(report, folder));
+        return wrote && (saved || saveFile.empty()) ? report.project.exitCode() : 2;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s: %s\n", shown(folder).c_str(), rsfr::plain(e.what(), kLongPath).c_str());
+        return 2;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -127,6 +192,7 @@ int main(int argc, char** argv) {
     rsfr::stopGamesOnSignals();
     if (argc == 3 && std::string(argv[1]) == "scan") return runScan(argv[2]);
     if (argc >= 3 && std::string(argv[1]) == "project") return runProject(argc, argv);
+    if (argc >= 3 && std::string(argv[1]) == "record") return runRecord(argc, argv);
 
     std::vector<std::string> files;
     std::string jsonFile;
