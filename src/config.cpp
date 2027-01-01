@@ -65,16 +65,16 @@ InputEvent parseInput(double t, std::string_view text, int line) {
         e.y = number(w[2], line);
         e.atX = number(w[4], line);
         e.atY = number(w[5], line);
-    } else if (w.size() == 3 && (w[0] == "press" || w[0] == "release") && w[1] == "button") {
-        e.kind = w[0] == "press" ? InputEvent::ButtonDown : InputEvent::ButtonUp;
+    } else if ((w.size() == 3 || (w.size() == 4 && w[0] == "press" && w[3] == "twice")) && (w[0] == "press" || w[0] == "release") && w[1] == "button") {
+        e.kind = w[0] == "release" ? InputEvent::ButtonUp : w.size() == 4 ? InputEvent::ButtonDownTwice : InputEvent::ButtonDown;
         e.action = w[2];
         if (std::find(std::begin(kMouseButtons), std::end(kMouseButtons), e.action) == std::end(kMouseButtons)) {
             std::string all;
             for (const char* b : kMouseButtons) all += (all.empty() ? "" : ", ") + std::string(b);
             fail(line, "'" + plain(e.action) + "' is no mouse button; there are " + all);
         }
-    } else if (w.size() >= 3 && (w[0] == "press" || w[0] == "release") && w[1] == "key") {
-        e.kind = w[0] == "press" ? InputEvent::KeyDown : InputEvent::KeyUp;
+    } else if (w.size() >= 3 && (w[0] == "press" || w[0] == "release" || w[0] == "repeat") && w[1] == "key") {
+        e.kind = w[0] == "press" ? InputEvent::KeyDown : w[0] == "release" ? InputEvent::KeyUp : InputEvent::KeyAgain;
         bool label = false;
         for (std::size_t i = 2; i < w.size(); ++i) {
             if (w[i] == "as" && !label && !e.action.empty()) {

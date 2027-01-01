@@ -38,8 +38,8 @@ constexpr std::size_t kMostFiles = 1000000;
 // Files and folders of a project, with what its links lead to.
 class Copy {
 public:
-    Copy(const fs::path& from, const fs::path& to) : temp(fs::canonical(to.parent_path())) {
-        list(from, to, {fs::canonical(from)});
+    Copy(const fs::path& from, const fs::path& to) : temp(longPath(fs::canonical(to.parent_path()))) {
+        list(longPath(from), longPath(to), {longPath(fs::canonical(from))});
         const auto space = fs::space(to.parent_path());
         if (size > space.available - space.available / 10)
             throw std::runtime_error("the copy of the project needs " + megabytes(size) + " MB, and there are " + megabytes(space.available) + " MB in " +
@@ -68,7 +68,7 @@ private:
             std::error_code gone;  // a link to nothing
             const auto kind = fs::status(entry.path(), gone).type();
             if (kind == fs::file_type::directory) {
-                const auto place = fs::canonical(entry.path());
+                const auto place = longPath(fs::canonical(entry.path()));
                 if (place == temp || std::find(inside.begin(), inside.end(), place) != inside.end()) continue;
                 auto deeper = inside;
                 deeper.push_back(place);
@@ -93,7 +93,8 @@ private:
 };
 
 // All scenes, in order. Those of addons are only counted.
-std::vector<std::string> scenesOf(const fs::path& project, std::size_t& addons) {
+std::vector<std::string> scenesOf(const fs::path& folder, std::size_t& addons) {
+    const fs::path project = longPath(folder);
     std::vector<std::string> out;
     for (fs::recursive_directory_iterator it(project), end; it != end; ++it) {
         const auto& path = it->path();
@@ -622,12 +623,19 @@ std::string projectJson(const ProjectReport& r, const std::string& folder) {
 
 std::vector<RecordReport::Parted> partedValues(const Recording& live, const Recording& again, std::size_t& moved) {
     std::vector<RecordReport::Parted> out;
+    const auto size = [](const Recording& r, const std::string& name) {
+        const auto at = r.values.find(name);
+        if (at == r.values.end() || at->second.empty()) return 0.0;
+        const auto [low, high] = std::minmax_element(at->second.begin(), at->second.end(), [](const Sample& x, const Sample& y) { return x.v < y.v; });
+        return high->v - low->v;
+    };
     for (const auto& [name, a] : live.values) {
-        const auto [low, high] = std::minmax_element(a.begin(), a.end(), [](const Sample& x, const Sample& y) { return x.v < y.v; });
-        if (a.empty() || high->v - low->v <= 1e-6) continue;
-        ++moved;
-        const double allowed = (high->v - low->v) / 100;
+        // One that stood still and moves in the replay is another way too.
         const auto other = again.values.find(name);
+        const double range = size(live, name) > 1e-6 ? size(live, name) : size(again, name);
+        if (a.empty() || range <= 1e-6) continue;
+        ++moved;
+        const double allowed = range / 100;
         const double end = std::min(live.lastTime(), again.lastTime()) + 1e-6;
         std::map<long long, double> b;  // by the time in microseconds
         if (other != again.values.end())
@@ -676,10 +684,12 @@ RecordReport recordProject(const RecordOptions& options, const std::function<voi
         for (std::size_t i; (i = why.find("\n")) != std::string::npos;) why.replace(i, why.find_first_not_of("\n |", i) - i, "; ");
         throw std::runtime_error("the recording can't be used: " + why);
     }
+    report.cut = live.cut.substr(0, live.cut.find('\n'));
+    report.notifier = live.notifier;
     const int rate = report.rate = config.reference;
     int frames = static_cast<int>(std::lround(live.lastTime() * rate));
     // Many games have a button to quit. A scenario with that in it would be over too soon at another rate.
-    if (frames < std::lround(options.seconds * rate) && frames > 2 * kClosing) frames -= kClosing;
+    if (live.cut.empty() && frames < std::lround(options.seconds * rate) && frames > 2 * kClosing) frames -= kClosing;
     if (frames < 2) throw std::runtime_error("the game was closed before anything happened");
     report.seconds = static_cast<double>(frames) / rate;
     report.realSeconds = live.realSeconds;
@@ -753,6 +763,7 @@ RecordReport recordProject(const RecordOptions& options, const std::function<voi
 std::string recordText(const RecordReport& r) {
     std::string out = "Recorded " + word(r.seconds) + " s with " + number(r.inputs, "input") + "\n";
     if (r.realSeconds > r.seconds * 1.2 + 1) out += "    The game was slower than usual, and took " + word(r.realSeconds) + " s. That changes nothing in the result.\n";
+    if (!r.cut.empty()) out += "    The game ended too soon: " + r.cut + ". The last moment before that may be missing.\n";
     for (const auto& what : r.notRecorded) out += "    Not recorded: " + plain(what) + "\n";
     const std::string rate = std::to_string(r.rate) + " FPS";
     if (!r.replayError.empty()) out += "    Played again at " + rate + " it did not work: " + r.replayError + "\n";
@@ -768,7 +779,8 @@ std::string recordText(const RecordReport& r) {
         }
         if (r.parted.size() > 3) out += "        and " + std::to_string(r.parted.size() - 3) + " more\n";
         if (!r.samePlace())
-            out += "    SO THIS IS NOT QUITE WHAT YOU PLAYED. The real clock, threads, the network or something that needs the window can do that.\n"
+            out += "    SO THIS IS NOT QUITE WHAT YOU PLAYED. The real clock, threads, the network or something that needs the window can do that.\n" +
+                   std::string(r.notifier ? "    This game uses a VisibleOnScreenNotifier, and in a replay nothing is on a screen. That may be the reason.\n" : "") +
                    "    The comparison below is right for the scenario, but it may miss what you saw.\n";
     }
     for (const auto& s : r.project.scenes)
@@ -778,7 +790,8 @@ std::string recordText(const RecordReport& r) {
 
 std::string recordJson(const RecordReport& r, const std::string& folder) {
     std::string out = "{\"tool\":\"rsframerate\",\"version\":" + jsonString(RSFR_VERSION) + ",\"recorded\":{\"seconds\":" + exact(r.seconds) + ",\"inputs\":" + std::to_string(r.inputs) +
-                      ",\"notRecorded\":" + strings({r.notRecorded.begin(), r.notRecorded.end()}) + ",\"values\":" + std::to_string(r.moved) +
+                      ",\"notRecorded\":" + strings({r.notRecorded.begin(), r.notRecorded.end()}) + (r.cut.empty() ? "" : ",\"endedTooSoon\":" + jsonString(r.cut)) +
+                      ",\"screenNotifier\":" + (r.notifier ? "true" : "false") + ",\"values\":" + std::to_string(r.moved) +
                       ",\"samePlace\":" + (r.samePlace() ? "true" : "false");
     if (!r.replayError.empty()) out += ",\"error\":" + jsonString(r.replayError);
     out += ",\"parted\":[";

@@ -39,10 +39,27 @@ func stop_warnings() -> void:
 
 func _initialize() -> void:
 	stop_warnings()
+	var _later: int = root.tree_entered.connect(set_window)
 	var script: GDScript = load(OS.get_cmdline_user_args()[2])
 	ProjectSettings.set_setting(key, before)
 	var probe: Object = script.call("new")
 	var _nothing: Variant = probe.call("begin", self)
+
+# Without a window Godot takes a size of 64 by 64 pixels when the root comes into the tree. This comes right after that
+# and before the autoloads.
+func set_window() -> void:
+	if DisplayServer.get_name() != "headless":
+		return
+	var settings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
+	var window: Array = settings["window"]
+	var size: Vector2i = Vector2i(int(str(window[0])), int(str(window[1])))
+	if size.x == 0:
+		for side: int in 2:
+			var name: String = ["width", "height"][side]
+			size[side] = ProjectSettings.get_setting("display/window/size/window_%s_override" % name, 0)
+			if size[side] <= 0:
+				size[side] = ProjectSettings.get_setting("display/window/size/viewport_" + name, 64)
+	root.size = size
 )gd";
 
 // Changes the scripts of the game in memory, never on the disk. With "seeds" every new seed that a
@@ -545,6 +562,9 @@ class RsFrameRateProbe extends Node:
 		# the next frame at some rates (144) but not at others.
 		Engine.physics_jitter_fix = 0.0
 		ticks = Engine.physics_ticks_per_second
+		if cfg.live:
+			recorder = RsFrameRateRecorder.new()
+			recorder.listen(self, get_tree().root)
 		Engine.physics_ticks_per_second = fps + 1
 
 	# Godot 4.3 crashes when it quits and the Engine still holds a script.
@@ -555,7 +575,7 @@ class RsFrameRateProbe extends Node:
 			Engine.remove_meta("rsframerate_steps")
 		if Engine.has_meta("rsframerate_mouse"):
 			Engine.remove_meta("rsframerate_mouse")
-		if recorder != null and out.is_open():  # the window was closed, or the game quit
+		if started and recorder != null and out.is_open():  # the window was closed, or the game quit
 			recorder.end()
 			out.store_line("done")
 			out.close()
@@ -584,8 +604,7 @@ class RsFrameRateProbe extends Node:
 			get_tree().root.size = Vector2i(cfg.window[0], cfg.window[1])
 		if cfg.live:
 			out.store_line("plays " + packed.resource_path)
-			recorder = RsFrameRateRecorder.new()
-			recorder.begin(self, get_tree().root)
+			recorder.begin()
 		base = Engine.time_scale
 		wanted = base
 		placed = base
@@ -744,7 +763,7 @@ class RsFrameRateProbe extends Node:
 			if e.kind == "mouse":
 				mice.append({"start": n + shift, "seconds": e.seconds, "way": Vector2(e.x, e.y), "done": 0.0, "last": 0.0})
 				continue
-			if e.kind in ["key down", "key up", "button down", "button up", "mouse at"]:
+			if e.kind in ["key down", "key up", "key again", "button down", "button down twice", "button up", "mouse at"]:
 				Input.parse_input_event(device_event(e))
 				continue
 			if not InputMap.has_action(e.action):
@@ -778,7 +797,8 @@ class RsFrameRateProbe extends Node:
 			event.physical_keycode = key_code(e.action)
 			event.keycode = key_code(e.label)
 			event.key_label = event.keycode
-			event.pressed = e.kind == "key down"
+			event.pressed = e.kind != "key up"
+			event.echo = e.kind == "key again"
 			if event.physical_keycode == KEY_NONE:
 				fail("there is no key '%s'" % e.action)
 			elif event.pressed:
@@ -794,7 +814,8 @@ class RsFrameRateProbe extends Node:
 			else:
 				event = InputEventMouseButton.new()
 				event.button_index = ["left", "right", "middle", "wheel_up", "wheel_down", "wheel_left", "wheel_right", "extra1", "extra2"].find(e.action) + 1
-				event.pressed = e.kind == "button down"
+				event.pressed = e.kind != "button up"
+				event.double_click = e.kind == "button down twice"
 				if event.pressed:
 					down[e.action] = 1 << (event.button_index - 1)
 				else:
@@ -808,6 +829,12 @@ class RsFrameRateProbe extends Node:
 		event.ctrl_pressed = down.has(KEY_CTRL)
 		event.alt_pressed = down.has(KEY_ALT)
 		event.meta_pressed = down.has(KEY_META)
+		# Some games read the letter that was typed.
+		if event is InputEventKey and event.pressed and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+			if event.keycode >= KEY_A and event.keycode <= KEY_Z:
+				event.unicode = event.keycode + (0 if event.shift_pressed else 32)
+			elif event.keycode == KEY_SPACE or event.keycode >= KEY_0 and event.keycode <= KEY_9 and not event.shift_pressed:
+				event.unicode = event.keycode
 		return event
 
 	func mouse_part(m: Dictionary, frame: int, rate: int) -> float:
@@ -1062,25 +1089,47 @@ class RsFrameRateRecorder extends RefCounted:
 	var moved := false
 	var size := Vector2i()
 	var left_out := {}
+	var hidden := {}  # keys that began in a text field and are still held
+	var on := false  # before that it only remembers what is held
 	var began := 0  # the real time when the scene began, in microseconds
 	var due := 0  # when the next frame may begin
 
-	func begin(from: Node, window: Window) -> void:
+	func listen(from: Node, window: Window) -> void:
 		probe = from
 		root = window
 		root.window_input.connect(seen)
+
+	func begin() -> void:
+		on = true
 		look()
+		move()
+		for what in held.keys():
+			if held[what].call():
+				write("press " + what)
+			else:
+				held.erase(what)
+		for node in root.find_children("*", "", true, false):
+			came(node)
+		root.get_tree().node_added.connect(came)
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 
+	# Those do nothing in the replay, because nothing is on a screen there.
+	func came(node: Node) -> void:
+		if (node is VisibleOnScreenNotifier2D or node is VisibleOnScreenNotifier3D) and not left_out.has("notifier"):
+			left_out["notifier"] = true
+			probe.out.store_line("notifier")
+
 	func write(text: String) -> void:
+		if not on:
+			return
 		probe.out.store_line("input %d %s" % [probe.n, text])
 
 	func without(what: String) -> void:
-		if not left_out.has(what):
+		if on and not left_out.has(what):
 			left_out[what] = true
 			probe.out.store_line("without " + what)
 
-	func change(what: String, pressed: bool, asks := Callable()) -> void:
+	func change(what: String, pressed: bool, asks := Callable(), twice := false) -> void:
 		if pressed == held.has(what):
 			return
 		move()
@@ -1088,7 +1137,7 @@ class RsFrameRateRecorder extends RefCounted:
 			held[what] = asks
 		else:
 			held.erase(what)
-		write(("press " if pressed else "release ") + what)
+		write(("press " if pressed else "release ") + what + (" twice" if twice else ""))
 
 	# All mouse events since the last frame or the last button are one.
 	func move() -> void:
@@ -1120,16 +1169,19 @@ class RsFrameRateRecorder extends RefCounted:
 				hand = event.position
 				moved = true
 			if event.button_index >= 1 and event.button_index <= BUTTONS.size():
-				change("button " + BUTTONS[event.button_index - 1], event.pressed, Input.is_mouse_button_pressed.bind(event.button_index))
+				change("button " + BUTTONS[event.button_index - 1], event.pressed, Input.is_mouse_button_pressed.bind(event.button_index), event.double_click)
 		elif event is InputEventKey:
-			if event.echo:
-				return
 			var what := "key " + key_name(event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode)
 			if event.physical_keycode != KEY_NONE and event.keycode != event.physical_keycode and event.keycode != KEY_NONE:
 				what += " as " + key_name(event.keycode)
 			if not event.pressed:
+				hidden.erase(what)
 				change(what, false)
-			elif typing():
+			elif event.echo and held.has(what):  # one that is not held was pressed before the window was there
+				move()
+				write("repeat " + what)
+			elif hidden.has(what) or typing():
+				hidden[what] = true
 				without("keys that went into a text field")
 			elif root.has_focus() or DisplayServer.get_name() == "headless":
 				change(what, true, Input.is_physical_key_pressed.bind(event.physical_keycode) if event.physical_keycode != KEY_NONE else Input.is_key_pressed.bind(event.keycode))
@@ -1174,6 +1226,8 @@ class RsFrameRateRecorder extends RefCounted:
 			OS.delay_usec(due - now)
 		elif now > due + 100000:
 			due = now
+		if probe.n % 10 == 0:
+			probe.out.flush()  # or a crash would take all of it
 
 	func end() -> void:
 		probe.out.store_line("took %f" % ((Time.get_ticks_usec() - began) / 1e6))

@@ -73,6 +73,7 @@ bool refused(const std::string& jsonFile) {
 
 bool writeJson(const std::string& file, const std::string& json) {
     if (file.empty()) return true;
+    if (refused(file)) return false;  // it may be new since the beginning
     std::ofstream out(file, std::ios::binary);
     out << "[" << json << "]\n";
     if (out.flush()) return true;
@@ -154,6 +155,9 @@ int runRecord(int argc, char** argv) {
         else options.seconds = *number;
     }
     if (options.folder.empty()) return wrongOption("record needs a folder");
+    if (const auto place = [](const std::string& file) { return std::filesystem::absolute(file).lexically_normal(); };
+        !saveFile.empty() && !jsonFile.empty() && place(saveFile) == place(jsonFile))
+        return wrongOption("--save and --json need two files");
     if (refused(jsonFile)) return 2;
     std::error_code ignored;
     if (!saveFile.empty() && std::filesystem::exists(std::filesystem::symlink_status(saveFile, ignored))) {
@@ -190,9 +194,19 @@ int runRecord(int argc, char** argv) {
 int main(int argc, char** argv) {
     rsfr::openStandardStreams();
     rsfr::stopGamesOnSignals();
-    if (argc == 3 && std::string(argv[1]) == "scan") return runScan(argv[2]);
-    if (argc >= 3 && std::string(argv[1]) == "project") return runProject(argc, argv);
-    if (argc >= 3 && std::string(argv[1]) == "record") return runRecord(argc, argv);
+    const std::string word = argc > 1 ? argv[1] : "";
+    std::error_code ignored;
+    // A scenario may have such a name, too.
+    if ((word == "scan" || word == "project" || word == "record") && (argc > 2 || !std::filesystem::exists(word, ignored))) {
+        if (argc > 2 && (std::string(argv[2]) == "--help" || std::string(argv[2]) == "-h")) {
+            std::fputs(kUsage, stdout);
+            return 0;
+        }
+        if (word == "project") return runProject(argc, argv);
+        if (word == "record") return runRecord(argc, argv);
+        if (argc == 3) return runScan(argv[2]);
+        return wrongOption("scan takes one scenario");
+    }
 
     std::vector<std::string> files;
     std::string jsonFile;
@@ -206,7 +220,8 @@ int main(int argc, char** argv) {
             std::fputs(kUsage, stdout);
             return 0;
         }
-        if (a == "--json" && i + 1 < argc) jsonFile = argv[++i];
+        if (a == "--json" && i + 1 >= argc) return wrongOption("--json needs a value");
+        if (a == "--json") jsonFile = argv[++i];
         else if (a.starts_with("-")) return wrongOption("unknown option " + a);
         else files.push_back(a);
     }

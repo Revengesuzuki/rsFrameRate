@@ -141,10 +141,10 @@ std::string probeSettings(const Config& c, const Recording& run) {
     s += "],\"input\":[";
     for (std::size_t i = 0; i < c.input.size(); ++i) {
         const auto& e = c.input[i];
-        constexpr const char* kinds[] = {"press", "release", "mouse", "key down", "key up", "button down", "button up", "mouse at"};
+        constexpr const char* kinds[] = {"press", "release", "mouse", "key down", "key up", "key again", "button down", "button down twice", "button up", "mouse at"};
         s += std::string(i ? "," : "") + "{\"t\":" + exact(e.t) + ",\"kind\":\"" + kinds[e.kind] + "\"";
         if (!e.action.empty()) s += ",\"action\":" + jsonString(e.action);
-        if (e.kind == InputEvent::KeyDown || e.kind == InputEvent::KeyUp) s += ",\"label\":" + jsonString(e.label.empty() ? e.action : e.label);
+        if (e.kind == InputEvent::KeyDown || e.kind == InputEvent::KeyUp || e.kind == InputEvent::KeyAgain) s += ",\"label\":" + jsonString(e.label.empty() ? e.action : e.label);
         if (e.kind == InputEvent::Mouse || e.kind == InputEvent::MouseAt)
             s += ",\"x\":" + exact(e.x) + ",\"y\":" + exact(e.y) + ",\"seconds\":" + exact(e.seconds) + ",\"at\":[" + exact(e.atX) + "," + exact(e.atY) + "]";
         s += "}";
@@ -195,7 +195,9 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     const bool large = !ignored && written > kLargestOutput;
     std::ifstream in(large ? fs::path() : output, std::ios::binary);
     for (std::string line; std::getline(in, line);) {
+        if (run.live && in.eof()) break;  // after a crash the last line may be cut
         if (line == "done") done = true;
+        else if (line == "notifier") run.notifier = true;
         else if (line == "paused") run.paused = true;
         else if (run.live && (line.starts_with("input ") || line.starts_with("window "))) {
             const auto from = line.find(' ') + 1, to = line.find(' ', from);
@@ -258,7 +260,8 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     if (error.empty() && !broken.empty()) return void(run.error = broken);
     if (error.empty() && !done) error = "the game quit before the scenario was over";
     if (!error.empty() && r.started) error += tail.text();
-    run.error = error;
+    // What somebody played before the game crashed is still worth something.
+    (run.live && r.started && !run.frames.empty() ? run.cut : run.error) = error;
 }
 
 Recording planned(int rate, int repeat) {

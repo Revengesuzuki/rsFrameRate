@@ -10,6 +10,7 @@
 
 #include "cause.h"
 #include "runner.h"
+#include "temp_dir.h"
 #include "text.h"
 
 namespace fs = std::filesystem;
@@ -58,7 +59,8 @@ private:
 // Places in the project's scripts that make a generator. One in a local or static
 // variable can't be found while the game runs. A file that sets a seed is left out,
 // unless the seed comes from the clock.
-Lines randomLines(const fs::path& project) {
+Lines randomLines(const fs::path& folder) {
+    const fs::path project = longPath(folder);
     std::vector<fs::path> files;
     std::error_code ignored;
     fs::recursive_directory_iterator it(project, fs::directory_options::skip_permission_denied, ignored), end;

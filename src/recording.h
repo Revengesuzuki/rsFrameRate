@@ -79,6 +79,8 @@ struct Recording {
     std::vector<std::pair<int, std::string>> input;  // of a live run: the frame, and what comes behind the = in [input]
     std::vector<std::pair<int, std::string>> windows;  // from which frame on the window had that size
     std::set<std::string> notRecorded;  // what else was used
+    bool notifier = false;  // the game asks what is on the screen
+    std::string cut;  // why it ended too soon, and the rest can be used
     std::string scene;  // the one that was played
     double realSeconds = 0;  // how long it took
     std::string error;  // set when the run can't be used

@@ -33,7 +33,7 @@ struct Allowance {
 };
 
 struct InputEvent {
-    enum Kind { Press, Release, Mouse, KeyDown, KeyUp, ButtonDown, ButtonUp, MouseAt };
+    enum Kind { Press, Release, Mouse, KeyDown, KeyUp, KeyAgain, ButtonDown, ButtonDownTwice, ButtonUp, MouseAt };
     double t = 0;
     Kind kind = Press;
     std::string action;     // or the key as Godot calls it, or one of kMouseButtons

@@ -91,6 +91,8 @@ struct RecordReport {
     std::size_t moved = 0;       // values that moved while somebody played
     std::vector<Parted> parted;  // the first one first
     std::size_t othersAtEnd = 0;  // of them, those that are not the same at the end
+    bool notifier = false;      // the game asks what is on the screen, and in a replay nothing is
+    std::string cut;            // why the game ended too soon
     std::string replayError;     // why it could not be played again
     std::string scenario;
     ProjectReport project;  // with the one scene
