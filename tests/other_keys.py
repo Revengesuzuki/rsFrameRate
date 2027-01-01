@@ -97,7 +97,8 @@ watching = True
 
 
 def watch():
-    while watching:
+    # Until the recording is complete. On Windows an open file can't be deleted, and the tool has to do that at the end.
+    while watching and not any(b"input " in c and b"\ndone" in c for c in files.values()):
         for base, folders, names in os.walk(temp):
             if "p" in folders:
                 folders.remove("p")  # the copy of the project
