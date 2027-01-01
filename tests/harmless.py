@@ -115,9 +115,23 @@ def games():
     return [line for line in out.splitlines() if "--fixed-fps" in line and "rsframerate-" in line and " Z" not in line[:20]]
 
 
-def interrupted(kind, stop, folder_stays, command=("long.rsfr",)):
+def close_console(p):
+    """What a click on the X of the console window does."""
+    import ctypes
+    kernel, user = ctypes.windll.kernel32, ctypes.windll.user32
+    kernel.GetConsoleWindow.restype = ctypes.c_void_p
+    kernel.FreeConsole()
+    attached = kernel.AttachConsole(p.pid)
+    window = kernel.GetConsoleWindow()
+    kernel.FreeConsole()
+    kernel.AttachConsole(-1)
+    check("the console has a window", bool(attached and window))
+    user.PostMessageW(ctypes.c_void_p(window), 0x10, 0, 0)
+
+
+def interrupted(kind, stop, folder_stays, command=("long.rsfr",), console=False):
     before = everything()
-    group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
+    group = {"creationflags": subprocess.CREATE_NEW_CONSOLE if console else subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
     p = subprocess.Popen([tool, *command], cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **group)
     for _ in range(100):
         if games():
@@ -149,6 +163,13 @@ shutil.copytree(source, project)
 scenario("right.rsfr", "seconds = 1\nscene = res://main.tscn\n[watch]\nplayer = Player:position\n[input]\n1/2 = press walk\n")
 scenario("wrong.rsfr", "seconds = 1\nscene = res://main.tscn\n[watch]\nturned = Player:turned\n[input]\n1/2 = press turn\n")
 scenario("long.rsfr", "seconds = 1000\nscene = res://main.tscn\n[watch]\nplayer = Player:position\n")
+# Windows takes 260 characters for a path. This one fits, but the one in the copy of the project is longer.
+deep = project
+while len(deep) < 240:
+    deep = os.path.join(deep, "d" * min(60, max(1, 240 - len(deep) - 1)))
+os.makedirs(deep)
+with open(os.path.join(deep, "d.gd"), "w") as f:
+    f.write("extends Node\n")
 everything_works("a copy")
 
 # Links out of the project, to a file, to a folder with scripts, to nothing, and one in a circle.
@@ -189,6 +210,7 @@ finally:
 interrupted("ended from outside", lambda p: p.kill(), 1)
 if WINDOWS:
     interrupted("Ctrl+Break", lambda p: p.send_signal(signal.CTRL_BREAK_EVENT), 0)
+    interrupted("the console is closed", close_console, 0, console=True)
 else:
     interrupted("Ctrl+C", lambda p: p.send_signal(signal.SIGINT), 0)
     interrupted("kill", lambda p: p.terminate(), 0)
@@ -197,6 +219,7 @@ else:
 whole = ("project", "--godot", godot, "--seconds", "1000", "--scenes", "res://main.tscn", ".")
 if WINDOWS:
     interrupted("project, Ctrl+Break", lambda p: p.send_signal(signal.CTRL_BREAK_EVENT), 0, whole)
+    interrupted("project, the console is closed", close_console, 0, whole, console=True)
 else:
     interrupted("project, Ctrl+C", lambda p: p.send_signal(signal.SIGINT), 0, whole)
 interrupted("project, ended from outside", lambda p: p.kill(), 2, whole)

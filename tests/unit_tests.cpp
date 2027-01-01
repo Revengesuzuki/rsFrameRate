@@ -1197,8 +1197,9 @@ void testProject() {
 void testDevices() {
     const std::string start = "[run]\nengine = godot\nseconds = 2\nrates = 60 240\nwindow = 1152 648\n[input]\n";
     const Config c = parseConfig(start + "1/60 = press key Kp Add\n1/60 = release key Q as A\n2/60 = press button wheel_up\n2/60 = mouse -3 2.5 at 100 200\n"
-                                         "3/60 = press key\n3/60 = press button\n", ".");
-    CHECK(c.width == 1152 && c.height == 648 && c.hasDevices() && c.input.size() == 6);
+                                         "3/60 = press key\n3/60 = press button\n4/60 = repeat key Down\n4/60 = press button left twice\n", ".");
+    CHECK(c.width == 1152 && c.height == 648 && c.hasDevices() && c.input.size() == 8);
+    CHECK(c.input[6].kind == InputEvent::KeyAgain && c.input[6].action == "Down" && c.input[7].kind == InputEvent::ButtonDownTwice && c.input[7].action == "left");
     CHECK(c.input[0].kind == InputEvent::KeyDown && c.input[0].action == "Kp Add" && c.input[0].label.empty());
     CHECK(c.input[1].kind == InputEvent::KeyUp && c.input[1].action == "Q" && c.input[1].label == "A");
     CHECK(c.input[2].kind == InputEvent::ButtonDown && c.input[2].action == "wheel_up");
@@ -1216,6 +1217,7 @@ void testDevices() {
         return false;
     };
     CHECK(wrong(start + "0 = press button wheel\n", "is no mouse button; there are left, right,"));
+    CHECK(wrong(start + "0 = release button left twice\n", "expected") && wrong(start + "0 = press button left again\n", "expected"));
     CHECK(wrong(start + "0 = press key Q as\n", "after 'as'"));
     CHECK(wrong(start + "0 = mouse 1 2 at 3\n", "expected 'press ACTION'"));
     CHECK(wrong("[run]\nengine = godot\nseconds = 2\nwindow = 100\n", "a width and a height"));
@@ -1232,14 +1234,15 @@ void testParted() {
         for (int i = 1; i <= 5; ++i) r.frames.push_back({i / 60.0, static_cast<double>(i)});
         return r;
     };
-    const Recording live = recording({{"same", {0, 1, 2, 3, 4}}, {"still", {7, 7, 7, 7, 7}}, {"close", {0, 100, 200, 300, 400}}, {"moment", {0, 1, 2, 3, 4}}, {"away", {0, 1, 2, 3, 4}}, {"gone", {0, 1, 2, 3, 4}}});
-    const Recording again = recording({{"same", {0, 1, 2, 3, 4}}, {"still", {8, 8, 8, 8, 8}}, {"close", {0, 101, 203, 300, 400}}, {"moment", {0, 1, 1, 3, 4}}, {"away", {0, 9, 2, 3, 5}}, {"gone", {0, 1, 2, 3}}});
+    const Recording live = recording({{"same", {0, 1, 2, 3, 4}}, {"still", {7, 7, 7, 7, 7}}, {"woke", {2, 2, 2, 2, 2}}, {"close", {0, 100, 200, 300, 400}}, {"moment", {0, 1, 2, 3, 4}}, {"away", {0, 1, 2, 3, 4}}, {"gone", {0, 1, 2, 3, 4}}});
+    const Recording again = recording({{"same", {0, 1, 2, 3, 4}}, {"still", {8, 8, 8, 8, 8}}, {"woke", {2, 2, 2, 3, 4}}, {"close", {0, 101, 203, 300, 400}}, {"moment", {0, 1, 1, 3, 4}}, {"away", {0, 9, 2, 3, 5}}, {"gone", {0, 1, 2, 3}}});
     std::size_t moved = 0;
     const auto parted = partedValues(live, again, moved);
-    CHECK(moved == 5 && parted.size() == 3);
+    CHECK(moved == 6 && parted.size() == 4);
     CHECK(parted[0].path == "away" && std::abs(parted[0].t - 2.0 / 60) < 1e-9 && parted[0].recorded == 1 && parted[0].replayed == 9 && parted[0].atEnd);
     CHECK(parted[1].path == "moment" && !parted[1].atEnd);
-    CHECK(parted[2].path == "gone" && std::isnan(parted[2].replayed) && parted[2].atEnd);
+    CHECK(parted[2].path == "woke" && parted[2].atEnd);  // it stood still while somebody played
+    CHECK(parted[3].path == "gone" && std::isnan(parted[3].replayed) && parted[3].atEnd);
 }
 
 // The shader cache of Godot has names like that.

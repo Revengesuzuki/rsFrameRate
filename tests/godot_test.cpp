@@ -1199,6 +1199,7 @@ void recordedProject(const std::string& tool, const std::string& godot) {
     write("project.godot", "config_version=5\n[application]\nconfig/name=\"recorded\"\nrun/main_scene=\"res://main.tscn\"\n[autoload]\nHands=\"*res://hands.gd\"\n");
     write("main.tscn", "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://player.gd\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\n"
                        "[node name=\"Player\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"1\")\n"
+                       "[node name=\"Seen\" type=\"VisibleOnScreenNotifier2D\" parent=\".\"]\n"
                        "[node name=\"Go\" type=\"Button\" parent=\".\"]\noffset_right = 100.0\noffset_bottom = 100.0\n"
                        "[node name=\"Secret\" type=\"LineEdit\" parent=\".\"]\noffset_top = 200.0\noffset_right = 100.0\noffset_bottom = 300.0\n");
     write("player.gd", R"(extends Node2D
@@ -1211,6 +1212,11 @@ var shifted := 0
 var wheel := 0
 var luck := 0.0
 var clock := 0.0
+var early := 0
+var echoes := 0
+var twice := 0
+var typed := 0
+var wide := 0.0
 
 func _ready() -> void:
 	randomize()
@@ -1221,6 +1227,10 @@ func _physics_process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_D):
 		walked += 100.0 * delta
 		luck = randf()
+	if Input.is_physical_key_pressed(KEY_K):
+		early += 1
+	if get_viewport_rect().size.x > 500.0 and get_node("/root/Hands").get_meta("width") > 500:
+		wide += delta
 	if FileAccess.file_exists("res://clock"):
 		clock = Time.get_ticks_msec()
 
@@ -1228,6 +1238,8 @@ func _process(_delta: float) -> void:
 	aim = get_global_mouse_position()
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		heat += 0.5
+	if FileAccess.file_exists("res://crash") and is_live() and walked > 20.0:
+		OS.crash("as the test wants")
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or is_live()):
@@ -1236,22 +1248,37 @@ func _input(event: InputEvent) -> void:
 		shifted += 1
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 		wheel += 1
+	if event is InputEventMouseButton and event.double_click:
+		twice += 1
+	if event is InputEventKey and event.pressed and event.keycode != KEY_Z:  # that one is not recorded
+		echoes += int(event.echo)
+		typed += event.unicode
 
 static func is_live() -> bool:
 	return JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])).live
 )");
     write("hands.gd", R"(extends Node
 
-func key(physical: int, code: int, down: bool) -> void:
+# The size has to be right for autoloads too. K is held before the scene is there.
+func _ready() -> void:
+	set_meta("width", get_window().size.x)
+	if preload("res://player.gd").is_live():
+		key(KEY_K, KEY_K, true)
+
+func key(physical: int, code: int, down: bool, echo := false) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = physical
 	event.keycode = code
 	event.pressed = down
 	event.shift_pressed = Input.is_key_pressed(KEY_SHIFT)
+	event.echo = echo
+	if down and code < 128:
+		event.unicode = code if event.shift_pressed else code + 32
 	Input.parse_input_event(event)
 
-func button(index: int, down: bool, at: Vector2) -> void:
+func button(index: int, down: bool, at: Vector2, twice := false) -> void:
 	var event := InputEventMouseButton.new()
+	event.double_click = twice
 	event.button_index = index
 	event.pressed = down
 	event.position = at
@@ -1270,9 +1297,11 @@ func _process(_delta: float) -> void:
 		return
 	set_meta("n", get_meta("n", 0) + 1)  # a variable would be one of the values
 	match get_meta("n"):
+		8: key(KEY_K, KEY_K, false)
 		10: key(KEY_D, KEY_D, true)
 		12: move(Vector2(10, 5), Vector2(300, 400))
 		14: move(Vector2(-4, 0), Vector2(296, 400)); move(Vector2(-3, 0), Vector2(293, 400))
+		20: key(KEY_D, KEY_D, true, true)
 		31: key(KEY_D, KEY_D, false)
 		32: button(MOUSE_BUTTON_LEFT, true, Vector2(50, 50))
 		33: button(MOUSE_BUTTON_LEFT, false, Vector2(50, 50))
@@ -1281,15 +1310,19 @@ func _process(_delta: float) -> void:
 		41: key(KEY_J, KEY_J, true); key(KEY_J, KEY_J, false)
 		42: key(KEY_Q, KEY_A, true); button(MOUSE_BUTTON_WHEEL_UP, true, Vector2(50, 50)); button(MOUSE_BUTTON_WHEEL_UP, false, Vector2(50, 50))
 		43: key(KEY_Q, KEY_A, false); key(KEY_SHIFT, KEY_SHIFT, false)
+		44: button(MOUSE_BUTTON_LEFT, true, Vector2(50, 50), true)
+		45: button(MOUSE_BUTTON_LEFT, false, Vector2(50, 50))
 		50: button(MOUSE_BUTTON_RIGHT, false, Vector2(50, 50))
 		51: get_node("/root/Main/Secret").grab_focus()
 		52: key(KEY_Z, KEY_Z, true)
-		53: key(KEY_Z, KEY_Z, false)
+		53: key(KEY_Z, KEY_Z, true, true)
 		54: get_node("/root/Main/Secret").release_focus()
 		55:
 			var pad := InputEventJoypadButton.new()
 			pad.pressed = true
 			Input.parse_input_event(pad)
+		56: key(KEY_Z, KEY_Z, true, true)
+		57: key(KEY_Z, KEY_Z, false)
 		60: key(KEY_X, KEY_X, true)
 		88: button(MOUSE_BUTTON_LEFT, true, Vector2(50, 250))  # the button to quit
 		90: get_tree().quit()
@@ -1309,13 +1342,14 @@ func _process(_delta: float) -> void:
     CHECK(record({}) == 1);
     CHECK(filesIn(dir) == before);
     CHECK(has("rates = 60 240\nseconds = 84/60\nwindow = ") || has("rates = 60 240\nseconds = 83/60\nwindow = "));
-    CHECK(has("\n10/60 = press key D\n12/60 = mouse 10 5 at 300 400\n14/60 = mouse -7 0 at 293 400\n31/60 = release key D\n32/60 = mouse 0 0 at 50 50\n32/60 = press button left\n"));
+    CHECK(has("\n10/60 = press key D\n12/60 = mouse 10 5 at 300 400\n14/60 = mouse -7 0 at 293 400\n20/60 = repeat key D\n31/60 = release key D\n32/60 = mouse 0 0 at 50 50\n32/60 = press button left\n"));
     CHECK(has("\n41/60 = press key J\n41/60 = release key J\n42/60 = press key Q as A\n42/60 = press button wheel_up\n42/60 = release button wheel_up\n"));
+    CHECK(has("\n0 = press key K\n8/60 = release key K\n") && has("\n44/60 = press button left twice\n45/60 = release button left\n"));
     CHECK(output.find("key Z") == std::string::npos && output.find("88/60") == std::string::npos);
     CHECK(has("Not recorded: a game controller\n") && has("Not recorded: keys that went into a text field\n"));
     CHECK(has("Played again at 60 FPS, all ") && output.find("SO THIS IS NOT") == std::string::npos);
-    CHECK(has("\nres://player.gd, line 24\n") && has("DIFFERENT    player_heat\n"));
-    for (const char* name : {"walked", "look", "aim", "clicks", "shifted", "wheel", "luck"}) CHECK(has("\nplayer_" + std::string(name) + " = Player:" + name + "\n"));
+    CHECK(has("\nres://player.gd, line 33\n") && has("DIFFERENT    player_heat\n"));
+    for (const char* name : {"walked", "look", "aim", "clicks", "shifted", "wheel", "luck", "early", "echoes", "twice", "typed"}) CHECK(has("\nplayer_" + std::string(name) + " = Player:" + name + "\n"));
     if (failures) std::puts(output.c_str());
 
     // What it prints is a scenario that finds the same thing without a window.
@@ -1323,18 +1357,30 @@ func _process(_delta: float) -> void:
     run({godot, "--headless", "--path", dir.string(), "--import"}, dir);
     write("again.rsfr", printed);
     CHECK(run({tool, "again.rsfr"}, dir) == 1 && has("DIFFERENT    player_heat\n") && has("SAME         player_look"));
-    for (const char* name : {"walked", "clicks", "shifted", "wheel"}) CHECK(has("SAME         player_" + std::string(name)));
+    for (const char* name : {"walked", "clicks", "shifted", "wheel", "early", "echoes", "twice", "typed"}) CHECK(has("SAME         player_" + std::string(name)));
     if (failures) std::puts((printed + output).c_str());
+
+    // Without a window Godot would take one of 64 by 64 pixels.
+    write("size.rsfr", "[run]\nengine = godot\ngodot = " + godot + "\nseconds = 1\nrates = 60 240\n[watch]\nwide = Player:wide\n");
+    CHECK(run({tool, "size.rsfr"}, dir) == 0 && has("SAME         wide"));
+
+    // What came before a crash is kept.
+    write("crash", "");
+    CHECK(record({}) == 0);
+    CHECK(has("The game ended too soon: ") && has("\n10/60 = press key D\n"));
+    if (failures) std::puts(output.c_str());
+    fs::remove(dir / "crash");
 
     // A game that goes by the real clock comes out another way, and that has to be said.
     write("clock", "");
     const fs::path saved = dir / "mine.rsfr";
     CHECK(record({"--save", saved.string(), "--json", (dir / "mine.json").string()}) == 1);
-    CHECK(has("SO THIS IS NOT QUITE WHAT YOU PLAYED") && has("        Player:clock at ") && has("The scenario is in "));
+    CHECK(has("SO THIS IS NOT QUITE WHAT YOU PLAYED") && has("uses a VisibleOnScreenNotifier") && has("        Player:clock at ") && has("The scenario is in "));
     CHECK(fs::file_size(saved) > 500 && fs::file_size(dir / "mine.json") > 500);
     if (failures) std::puts(output.c_str());
     write("mine.rsfr", "mine\n");
     CHECK(record({"--save", saved.string()}) == 2 && has("--save replaces no file") && fs::file_size(saved) == 5);
+    CHECK(record({"--save", (dir / "one").string(), "--json", (dir / "." / "one").string()}) == 2 && has("need two files"));
     CHECK(record({"--scene", "res://nowhere.tscn"}) == 2 && has("the recording can't be used: can't load the scene"));
     for (const auto& folder : {dir, temp}) fs::remove_all(folder);
 }
