@@ -238,7 +238,7 @@ void runGodot(const Config& c, const fs::path& temp, Recording& run) {
     // With many runs of a long scan these files get large.
     in.close();
     fs::remove(output, ignored);
-    fs::remove_all(home, ignored);
+    removeAll(home);
     if (c.scan) {
         std::map<std::string, Series> named;
         for (auto& [name, series] : run.values) {
