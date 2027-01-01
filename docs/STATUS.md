@@ -1,6 +1,6 @@
 # Status
 
-Last updated 31 December 2026. Version 1.0.1 is released. The repository is public.
+Last updated 1 January 2027. Version 2.0.0 is released. The repository is public.
 
 ## Done
 
@@ -10,6 +10,7 @@ Last updated 31 December 2026. Version 1.0.1 is released. The repository is publ
 - `rsframerate scan` records a whole Godot scene and prints `[watch]` lines. Its exit
   code never depends on what it finds.
 - The search for the script behind a difference (`src/cause.cpp`, `RsFrameRateSteps` in the probe).
+- `rsframerate project` plays every scene without a scenario (`src/project.cpp`), in a copy that it imports itself.
 - `action.yml`, a composite action. It builds the tool, can download Godot and writes
   the report into the job summary.
 - When two runs of a Godot scenario disagree, the report says whether random numbers are
@@ -28,12 +29,13 @@ Last updated 31 December 2026. Version 1.0.1 is released. The repository is publ
 - Linux: GCC 13, with Godot 4.3, 4.5 and 4.8. With 4.8 also under the address and
   undefined behaviour sanitizers. Clang 18 passed the unit and end-to-end tests. All of
   that was repeated for 0.2.14, the sanitizers with GCC. With Godot 4.5 the Linux program from that release was used.
-  For 1.0.0 it was GCC with Godot 4.3 and 4.8, the sanitizers with 4.8, and Clang. For 1.0.1 the same without Clang.
+  For 1.0.0 it was GCC with Godot 4.3 and 4.8, the sanitizers with 4.8, and Clang. For 1.0.1 the same without Clang. For 2.0.0 the
+  sanitizers and Godot 4.3 ran the test for whole projects, and the large Godot test ran with 4.8 only.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
-  1.0.1: all three test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 59 on commit f5b8c02. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
+  2.0.0: all test groups with Godot 4.8, the action with a C++ game and a Godot
+  project, and the packed program, in CI run 61 on commit a5f449d. The Godot tests may take 1000 seconds. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
-- The published 1.0.1 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 2.0.0 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -110,7 +112,9 @@ read from the code.
 ### Full audits
 
 Each one reads every file in `src/`, `action.yml` and the readme against the program, and tries broken, empty, very large and hostile
-input with the sanitizers. Versions 1.0.0, 2.0.0 and 3.0.0 each need a clean one on their own code.
+input with the sanitizers. Since 1 January 2027 a main version needs no clean round
+of its own any more. The next full rounds come after 3.0.0. For 2.0.0 the new code and all older files were read once while it was measured. Damaged and very large projects were
+not tried with `project`, apart from a broken scene, links in a circle and a temporary folder inside the project.
 
 - **31 December 2026, on 0.2.14: seven findings,** all fixed in 0.2.15 and listed in its changelog. One of them is that
   the cmake step of the action worked in the folder of the project. Tests that failed before: the unit tests and the end-to-end tests on Linux, those for the
@@ -1210,11 +1214,24 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. The feature for 2.0.0, see the plan below: play all scenes of a project without a scenario.
-3. The other candidate is for 3.0.0, unless something better turns up: record the input while somebody plays and write it as `[input]` lines.
-   Today they are written by hand.
+2. The feature for 3.0.0: record the input while somebody plays and write it as a scenario. Today `[input]` is written by hand, and it knows only actions
+   and mouse travel, so games that read keys or clicks stand still. Looked up again on 1 January 2027: there are more recorders for Godot than before, and all
+   play back in the same game at one frame rate. None was found that writes a scenario for several.
+3. Small things are in [PLAN.md](../PLAN.md).
 
 Main versions come one after the other, and each has one large new feature. Fixes and checks come out with a small number.
+
+### Plan for 3.0.0: play once, compare at every rate
+
+Decided on 1 January 2027 before the code. Nothing of it is built yet.
+
+- `rsframerate record FOLDER` starts the game with a window, in a copy as `project` does. Somebody plays, and closes it. Then the tool prints a scenario with what was pressed
+  and the values that moved, and plays it at 60 and 240 FPS.
+- `[input]` learns keys, mouse buttons and the place of the mouse, because many games don't use actions. In the 30 games above, 231 of 396 scenes stood still.
+- Input is put on frames of 60 FPS, so a recorded scenario has `rates = 60 240`. The default rates only share every sixth of a second.
+- First open question: does a recording lead to the same place when it is played again at 60 FPS? Random numbers and the real clock can change it. The tool has to compare
+  the replay with what it recorded, and say so when they part.
+- The measurement is written down here before any run, with games that were not used before. `names` of the search that were used so far: the first 410 in the order of SHA-256.
 
 ### Plan for 2.0.0: a whole project without a scenario
 
@@ -1248,6 +1265,35 @@ The measurement, written before any run:
 - **False alarms:** up to 40 findings in the unchanged games are read in the code, chosen by the order of the SHA-256 of project and value.
 - **Good enough:** at least 70% of the mistakes that change something in the played time are found, and at most 10% of the findings that were read are false. If that
   isn't reached, it stays 1.x until it is.
+
+What changed against this plan while it was built with the first 10 games:
+
+- Actions with a name like `pause`, `quit` or `menu` are not pressed either. After them nothing else can be seen.
+- Everything happens in a copy of the project. Somebody who writes a scenario picks a scene. Here every scene runs, and one may be an editor for levels that
+  writes into `res://`. The copy is also why the tool can import the project itself.
+- When a scene is paused, the button with the focus is pressed and it plays again. Five of the levels in one game were behind such a menu.
+- `--scenes` may be there several times.
+
+What came out of the first 30 games, on 31 December 2026: 11 findings in 7 games, and the code at each was read. Nine were right and two were not, both in one game, so
+**18% were false, which was not good enough.** In both something began one drawn frame earlier at the fast rate. The mistakes were not played
+with that version. Two rules were added after that:
+
+- A finding needs more than one event, more than what two frames at 30 FPS allow, and more than another order in the first frames. For the last one the
+  script is held only in the first two frames of the slow rate. When that is enough, the value is listed as harmless.
+- Values without a script are listed once for each property of a script.
+
+So it was measured again with the next 30 games in the same order and with the same limits, on 1 January 2027:
+
+- **Scenes:** 396 scenes, 137 judged. In 231 nothing moved, 18 have no script values and no body, 5 left before their first frame, 2 moved differently in every run, 2 could not
+  be loaded and one stayed paused. Menus, parts of a level and games that read keys directly are most of them.
+- **False alarms:** four findings in three games, all right after reading the code: a cooldown and a loop that wait for the next frame, and the delta time of a frame in
+  a physics step, twice. Four are too few to say much about the 10%. With the first 30 games it is 13 of 14, but the new rules were made with those.
+- **Mistakes:** 84 in 25 games, and 72 in 24 of them changed a value in the played time. **68 of the 72 were found, which is 94%,** each time with the changed
+  script alone. Of the other four, one timer was given up as not in a script, two in one game ended the search without an answer, and one value depends on random numbers. In five games no
+  judged scene had a script that does something in every frame, or there was no new one to change.
+- A mistake was played in up to six of the scenes that use the script, and not in the whole project again, to save time.
+- **Time:** a project took 42 seconds in the middle and 5.4 minutes at most, on two processor cores with two runs at once.
+- After that only the folder for temporary files during the import was changed. The editor starts Java when it finds one, and that left a folder behind on Windows (run 5 of `harmless`).
 
 ### Plan for 1.0.0: which script is it?
 
