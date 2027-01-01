@@ -85,6 +85,8 @@ def everything_works(kind):
     check(kind + ": scan", code == 0 and "Player:turned" in out)
     code, out = play("project", "--godot", godot, "--seconds", "1", "--scenes", "res://main.tscn", ".")
     check(kind + ": the whole project", code == 1 and "res://player.gd, line" in out)
+    code, out = play("record", "--no-window", "--godot", godot, "--seconds", "1", ".")
+    check(kind + ": a recording", code in (0, 1) and "Recorded 1 s" in out and "scene = res://main.tscn" in out)
     if failures:
         print(out)
     compare(kind + ": nothing changed", before)
@@ -198,6 +200,13 @@ if WINDOWS:
 else:
     interrupted("project, Ctrl+C", lambda p: p.send_signal(signal.SIGINT), 0, whole)
 interrupted("project, ended from outside", lambda p: p.kill(), 2, whole)
+
+recording = ("record", "--no-window", "--godot", godot, "--seconds", "600", ".")
+if WINDOWS:
+    interrupted("record, Ctrl+Break", lambda p: p.send_signal(signal.CTRL_BREAK_EVENT), 0, recording)
+else:
+    interrupted("record, Ctrl+C", lambda p: p.send_signal(signal.SIGINT), 0, recording)
+interrupted("record, ended from outside", lambda p: p.kill(), 2, recording)
 
 shutil.rmtree(root, ignore_errors=True)
 print("ok" if failures == 0 else str(failures) + " failed")

@@ -1188,6 +1188,157 @@ void wholeProject(const std::string& tool, const std::string& godot) {
     for (const auto& folder : {dir, home, temp}) fs::remove_all(folder);
 }
 
+// Somebody plays a game. Here the game sends the keys to itself, and only while it is recorded.
+void recordedProject(const std::string& tool, const std::string& godot) {
+    const fs::path dir = fs::temp_directory_path() / "rsframerate recorded project", temp = fs::temp_directory_path() / "rsframerate temp 2";
+    for (const auto& folder : {dir, temp}) {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+    }
+    const auto write = [&](const std::string& name, const std::string& text) { std::ofstream(dir / name, std::ios::binary) << text; };
+    write("project.godot", "config_version=5\n[application]\nconfig/name=\"recorded\"\nrun/main_scene=\"res://main.tscn\"\n[autoload]\nHands=\"*res://hands.gd\"\n");
+    write("main.tscn", "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://player.gd\" id=\"1\"]\n[node name=\"Main\" type=\"Node2D\"]\n"
+                       "[node name=\"Player\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"1\")\n"
+                       "[node name=\"Go\" type=\"Button\" parent=\".\"]\noffset_right = 100.0\noffset_bottom = 100.0\n"
+                       "[node name=\"Secret\" type=\"LineEdit\" parent=\".\"]\noffset_top = 200.0\noffset_right = 100.0\noffset_bottom = 300.0\n");
+    write("player.gd", R"(extends Node2D
+var walked := 0.0
+var heat := 0.0
+var look := 0.0
+var aim := Vector2()
+var clicks := 0
+var shifted := 0
+var wheel := 0
+var luck := 0.0
+var clock := 0.0
+
+func _ready() -> void:
+	randomize()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_node("../Go").pressed.connect(func(): clicks += 1)
+
+func _physics_process(delta: float) -> void:
+	if Input.is_physical_key_pressed(KEY_D):
+		walked += 100.0 * delta
+		luck = randf()
+	if FileAccess.file_exists("res://clock"):
+		clock = Time.get_ticks_msec()
+
+func _process(_delta: float) -> void:
+	aim = get_global_mouse_position()
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		heat += 0.5
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or is_live()):
+		look += event.relative.x
+	if event is InputEventKey and event.pressed and event.keycode == KEY_J and event.shift_pressed:
+		shifted += 1
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		wheel += 1
+
+static func is_live() -> bool:
+	return JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])).live
+)");
+    write("hands.gd", R"(extends Node
+
+func key(physical: int, code: int, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = physical
+	event.keycode = code
+	event.pressed = down
+	event.shift_pressed = Input.is_key_pressed(KEY_SHIFT)
+	Input.parse_input_event(event)
+
+func button(index: int, down: bool, at: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = index
+	event.pressed = down
+	event.position = at
+	event.global_position = at
+	Input.parse_input_event(event)
+
+func move(way: Vector2, at: Vector2) -> void:
+	var event := InputEventMouseMotion.new()
+	event.relative = way
+	event.position = at
+	event.global_position = at
+	Input.parse_input_event(event)
+
+func _process(_delta: float) -> void:
+	if get_tree().current_scene == null or not preload("res://player.gd").is_live():
+		return
+	set_meta("n", get_meta("n", 0) + 1)  # a variable would be one of the values
+	match get_meta("n"):
+		10: key(KEY_D, KEY_D, true)
+		12: move(Vector2(10, 5), Vector2(300, 400))
+		14: move(Vector2(-4, 0), Vector2(296, 400)); move(Vector2(-3, 0), Vector2(293, 400))
+		31: key(KEY_D, KEY_D, false)
+		32: button(MOUSE_BUTTON_LEFT, true, Vector2(50, 50))
+		33: button(MOUSE_BUTTON_LEFT, false, Vector2(50, 50))
+		34: button(MOUSE_BUTTON_RIGHT, true, Vector2(50, 50))
+		40: key(KEY_SHIFT, KEY_SHIFT, true)
+		41: key(KEY_J, KEY_J, true); key(KEY_J, KEY_J, false)
+		42: key(KEY_Q, KEY_A, true); button(MOUSE_BUTTON_WHEEL_UP, true, Vector2(50, 50)); button(MOUSE_BUTTON_WHEEL_UP, false, Vector2(50, 50))
+		43: key(KEY_Q, KEY_A, false); key(KEY_SHIFT, KEY_SHIFT, false)
+		50: button(MOUSE_BUTTON_RIGHT, false, Vector2(50, 50))
+		51: get_node("/root/Main/Secret").grab_focus()
+		52: key(KEY_Z, KEY_Z, true)
+		53: key(KEY_Z, KEY_Z, false)
+		54: get_node("/root/Main/Secret").release_focus()
+		55:
+			var pad := InputEventJoypadButton.new()
+			pad.pressed = true
+			Input.parse_input_event(pad)
+		60: key(KEY_X, KEY_X, true)
+		88: button(MOUSE_BUTTON_LEFT, true, Vector2(50, 250))  # the button to quit
+		90: get_tree().quit()
+)");
+    std::vector<std::pair<std::string, std::string>> elsewhere;
+    for (const char* name : {"TMPDIR", "TEMP", "TMP"}) elsewhere.emplace_back(name, temp.string());
+    const auto before = filesIn(dir);
+    const auto record = [&](std::vector<std::string> options) {
+        std::vector<std::string> command = {tool, "record", "--no-window", "--godot", godot, "--jobs", "2"};
+        command.insert(command.end(), options.begin(), options.end());
+        command.push_back(dir.string());
+        output.clear();
+        const auto r = rsfr::runProcess(command, temp.parent_path(), elsewhere, 400, [&](std::string_view l) { output += std::string(l) + "\n"; });
+        CHECK(filesIn(temp).empty());
+        return r.exitCode;
+    };
+    CHECK(record({}) == 1);
+    CHECK(filesIn(dir) == before);
+    CHECK(has("rates = 60 240\nseconds = 84/60\nwindow = ") || has("rates = 60 240\nseconds = 83/60\nwindow = "));
+    CHECK(has("\n10/60 = press key D\n12/60 = mouse 10 5 at 300 400\n14/60 = mouse -7 0 at 293 400\n31/60 = release key D\n32/60 = mouse 0 0 at 50 50\n32/60 = press button left\n"));
+    CHECK(has("\n41/60 = press key J\n41/60 = release key J\n42/60 = press key Q as A\n42/60 = press button wheel_up\n42/60 = release button wheel_up\n"));
+    CHECK(output.find("key Z") == std::string::npos && output.find("88/60") == std::string::npos);
+    CHECK(has("Not recorded: a game controller\n") && has("Not recorded: keys that went into a text field\n"));
+    CHECK(has("Played again at 60 FPS, all ") && output.find("SO THIS IS NOT") == std::string::npos);
+    CHECK(has("\nres://player.gd, line 24\n") && has("DIFFERENT    player_heat\n"));
+    for (const char* name : {"walked", "look", "aim", "clicks", "shifted", "wheel", "luck"}) CHECK(has("\nplayer_" + std::string(name) + " = Player:" + name + "\n"));
+    if (failures) std::puts(output.c_str());
+
+    // What it prints is a scenario that finds the same thing without a window.
+    const std::string printed = output.substr(output.find("[run]\n"), output.find("\n\nRecorded ") - output.find("[run]\n")) + "\n";
+    run({godot, "--headless", "--path", dir.string(), "--import"}, dir);
+    write("again.rsfr", printed);
+    CHECK(run({tool, "again.rsfr"}, dir) == 1 && has("DIFFERENT    player_heat\n") && has("SAME         player_look"));
+    for (const char* name : {"walked", "clicks", "shifted", "wheel"}) CHECK(has("SAME         player_" + std::string(name)));
+    if (failures) std::puts((printed + output).c_str());
+
+    // A game that goes by the real clock comes out another way, and that has to be said.
+    write("clock", "");
+    const fs::path saved = dir / "mine.rsfr";
+    CHECK(record({"--save", saved.string(), "--json", (dir / "mine.json").string()}) == 1);
+    CHECK(has("SO THIS IS NOT QUITE WHAT YOU PLAYED") && has("        Player:clock at ") && has("The scenario is in "));
+    CHECK(fs::file_size(saved) > 500 && fs::file_size(dir / "mine.json") > 500);
+    if (failures) std::puts(output.c_str());
+    write("mine.rsfr", "mine\n");
+    CHECK(record({"--save", saved.string()}) == 2 && has("--save replaces no file") && fs::file_size(saved) == 5);
+    CHECK(record({"--scene", "res://nowhere.tscn"}) == 2 && has("the recording can't be used: can't load the scene"));
+    for (const auto& folder : {dir, temp}) fs::remove_all(folder);
+}
+
 int main(int argc, char** argv) {
     // CI gives this project to the action, with the values that are right.
     if (argc == 3 && std::string(argv[1]) == "--project") {
@@ -1208,6 +1359,11 @@ int main(int argc, char** argv) {
     const std::string tool = fs::absolute(argv[1]).string();
     if (argc == 3 && std::string(argv[2]) == "whole") {
         wholeProject(tool, godot);
+        if (failures == 0) std::puts("ok");
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc == 3 && std::string(argv[2]) == "recorded") {
+        recordedProject(tool, godot);
         if (failures == 0) std::puts("ok");
         return failures == 0 ? 0 : 1;
     }
