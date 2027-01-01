@@ -459,6 +459,9 @@ nobody has opened the window of `record` yet.** There it is only tested without 
   another way in the replay of a recording. The report says that they part, and that this may be the reason.
 - The last tenth of a second is not in a recording, because many games have a button to quit. When a slow game asks where the mouse is in the middle of a frame, the
   answer in the replay can be from one frame later or earlier.
+- `record` compares what was there while you played. A node that only comes in the replay is not counted itself, but mostly the `child_count` of the node above it shows it.
+- When a game sends keys to itself with `Input.parse_input_event`, they are in the recording too, and the replay gets them twice.
+- When `record` says that the game was slower than usual and that this changes nothing, that is true for the steps of the game. The place of the mouse can still be one frame off.
 - A script that calls `move_and_slide()` in `_process` can't be held completely in the search for the script, because Godot takes the frame time for the movement itself.
   Then the velocity gets a name and the position may not.
 - `rsframerate project` presses only actions, and the action on GitHub plays only scenarios. A scene that waits for another scene to begin it moves nothing on its own and is listed as not judged.
