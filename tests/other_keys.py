@@ -190,7 +190,15 @@ live = [name for name, content in files.items() if b"input " in content]
 check("the file of the recording was seen", len(live) > 0)
 names = re.compile(rb"key (?:as )?[ZXQJ]\b")
 check("and is nowhere in the files of the tool", not [n for n, content in files.items() if names.search(content) and not n.endswith(".gd")])
-check("nothing is left in the temporary folder", not [n for n in os.listdir(temp) if n.startswith("rsframerate-")])
+left = [os.path.join(base, n) for base, folders, names in os.walk(temp) for n in folders + names if "rsframerate-" in base + n]
+check("nothing is left in the temporary folder", not left)
+for path in left[:20]:
+    print("       ", os.path.relpath(path, temp))
+    try:
+        if os.path.isfile(path):
+            os.remove(path)
+    except OSError as e:
+        print("           ", e)
 shutil.rmtree(root, ignore_errors=True)
 print("ok" if failures == 0 else str(failures) + " failed")
 sys.exit(1 if failures else 0)
