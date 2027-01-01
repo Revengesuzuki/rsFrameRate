@@ -298,8 +298,6 @@ the full report goes into the job summary. The permission `contents: read` is en
 With `godot-version` the scenario doesn't need a `godot =` line. The action then downloads that
 Godot from its releases on GitHub and imports the project, which writes the folder `.godot` and
 `.uid` and `.import` files into the checkout. Nothing else uses the network.
-[rsFrameRate-example](https://github.com/Revengesuzuki/rsFrameRate-example)
-uses it for a small C++ game and a small Godot project.
 
 ## How much difference is allowed
 
