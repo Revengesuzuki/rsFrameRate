@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.0 - 1 January 2027
+
+- New: `rsframerate record FOLDER` opens a copy of a Godot game in a window. You play, and it writes a scenario with your keys, clicks and mouse movements,
+  compares 60 and 240 FPS, and names the scripts that depend on the frame rate. In 20 open source games that a script played it found all 8 mistakes that were put in one at a
+  time and changed a value. It named two places in the unchanged games, and the code is wrong in both.
+- It plays the recording again at 60 FPS first and says whether that leads to the same place. In 14 of the 17 games in which something moved it did, and in the other three the report says where they part.
+- Only the input of the game's own window is recorded, and nothing that goes into a text field.
+- `[input]` knows keys, mouse buttons and the place of the mouse, and `[run]` knows the size of the window. In scenarios with them a game can capture the mouse without a window.
+- `project` no longer names a script because a variable holds the time of a frame, or because of something that only happens in an addon. Both are in the list at the end.
+
 ## 2.0.0 - 1 January 2027
 
 - New: `rsframerate project FOLDER` plays every scene of a Godot project without a scenario. It presses the actions of the input map, compares 60 and

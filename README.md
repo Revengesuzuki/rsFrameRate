@@ -23,8 +23,9 @@ loop with two mistakes left in on purpose.
 
 ## Is it for you?
 
-You need a way to run the game with a fixed time step. Godot 4 has that built in,
-and one command plays every scene of a project. For your own C++ engine you add one
+You need a way to run the game with a fixed time step. Godot 4 has that built in.
+One command plays every scene of a project, and another one lets you play yourself and repeats it at
+another frame rate. For your own C++ engine you add one
 command line option and one `printf`, and the game has to play by itself.
 
 It does not measure performance, and it only judges what happened while it played.
@@ -100,12 +101,46 @@ check your repair with it, or keep it as a test. The next part is about these fi
 - The report lists every scene that was not judged, with the reason. A menu mostly has nothing that moves. When a scene
   is paused until somebody presses a button, the tool presses the one with the focus.
 - Actions with `pause`, `menu`, `quit`, `exit`, `escape`, `restart`, `reset`, `reload` or `fullscreen` in the name are not pressed. Neither
-  is what doesn't fit into the time. The report names them. Keys and the mouse are not used, only actions.
+  is what doesn't fit into the time. The report names them. Keys and the mouse are not used, only actions. To use them, play yourself, see below.
 - Scenes in `addons` are left out.
 - `--scenes levels/` plays only the scenes with that in their path. `*` and `?` work too, and it may be there several times.
 - `--seconds 5` plays longer, `--jobs 4` at the same time, and `--json FILE` writes the results for scripts.
 - Exit code 1 means that a script was named, 0 that none was, and 2 that no scene could be judged. Small differences and those without a script
   are listed at the end and don't count.
+
+### Play it yourself
+
+Most of a game only happens when somebody plays it. So do that, once:
+
+```
+rsframerate record --godot /path/to/godot --save jump.rsfr my-game
+```
+
+The game opens in a window. Play the part that you want to check and close it, or wait for 60 seconds. The tool then plays the same
+keys, clicks and mouse movements again at 60 and 240 FPS and names the scripts, like `project` does. What you did is in the
+scenario:
+
+```ini
+[input]
+1/2 = press key D
+7/6 = mouse 12 -3 at 512 300
+7/6 = press button left
+73/60 = release button left
+3/2 = release key D
+```
+
+Keep the file, and `rsframerate jump.rsfr` plays it again after every change to your code, without a window.
+
+- **The report says whether the replay leads to the same place.** It compares every value that moved while you played with a replay at the same 60 FPS. When
+  they part, for example because the game goes by the real clock, it says which one, when, and that the result may miss what you saw.
+- Only what the system gives to the window of the game is recorded. Keys that you press in another program don't come there.
+- Keys that go into a `LineEdit` or `TextEdit` are left out, because they may be a password. A text field that a game draws by itself is not recognized, so
+  don't type one there. Game controllers and touch screens are not recorded, and the report says so if you used one.
+- It all happens in a copy, as with `project`. Your save games are not there, and the game starts like on the first day.
+- When your machine can't draw 60 FPS, the game is in slow motion while you play. The steps stay the same.
+- `--scene res://levels/arena.tscn` starts there and not in the main scene. `--seconds 120` gives you more time, up to 600. Without `--save` the scenario is printed.
+  `--save` never replaces a file. `--jobs` and `--json` work as above, and so does the exit code.
+- Short recordings of one thing are easier to read. After a minute of a fight everything depends on everything.
 
 ### A scenario of your own
 
@@ -133,6 +168,10 @@ score = /root/Global:score
 Paths start at the scene root, or at the tree root with a leading slash. Numbers,
 bools and 2D or 3D vectors work. `Enemies:child_count` is the number of nodes in `Enemies`,
 for a game that makes them while it runs. Actions are the ones from your input map.
+
+Keys and the mouse work too: `press key Space`, `press button left` and `mouse 12 -3 at 512 300`, each with `release` where that makes sense. Keys have
+the names that Godot uses, and stand for the place on a US keyboard. `press key Q as A` is what somebody with a French keyboard gets there. The mouse moves by
+the first two numbers and is at the other two in the window after that. The buttons are `left`, `right`, `middle`, `wheel_up`, `wheel_down`, `wheel_left`, `wheel_right`, `extra1` and `extra2`.
 
 Input times must fall on a frame at every rate. With the default rates that means
 multiples of 1/6 second, and the tool tells you the nearest one if you miss.
@@ -235,6 +274,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 | `scene` | The project's main scene, unless you name another one. |
 | `project = .` | The folder with `project.godot`. |
 | `godot = godot` | The program, looked up in the `PATH`. |
+| `window = 1152 648` | The size of the window that the game sees. Without it, Godot picks one, and that may be very small. |
 | `seed = 1` | For the game's random numbers. |
 | `find_script = yes` | Look for the script behind a difference. |
 
@@ -244,7 +284,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v2.0.0
+- uses: Revengesuzuki/rsFrameRate@v3.0.0
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -356,6 +396,9 @@ or an empty file, but no other one.
   11 without one, and the search was changed after it.
 - `rsframerate project` in 30 open source Godot games with 396 scenes. 137 scenes could be judged, and in most others nothing moved. It named four places, all
   rightly. Of 72 mistakes put into copies, one at a time, it found 68. In the 30 games before, two of eleven places were wrong, and the rules were changed after that.
+- `rsframerate record` in 20 open source Godot games, with a script that played each for 15 seconds with real key and mouse events. In 17 something moved. In 14 of them every value
+  was at the same place at the end of the replay, and in the other three the report said that it was not. It named two places, both rightly. Ten mistakes were put into copies. Eight of them changed a
+  value, and all eight were found. No person has played for these numbers, and it was Linux only, with Godot 4.8 and a slow software renderer.
 - 98 scenarios with a restart put into 49 Godot projects while a key is held. 79 had a
   finding with version 0.2.5. Five have one now: two are right, and three are false alarms.
 - 66 scenarios with slow motion put into 33 Godot projects. 48 had a finding with version
@@ -406,9 +449,12 @@ The tests, with Godot 4.8, also pass on Windows (Server 2022, MSVC) and macOS 15
   itself.
 - Some games end a hit stop by the real clock too. The report says when that is the likely reason.
   `create_timer(0.1, true, false, true)` ignores the time scale and can be compared.
-- Godot runs headless, where the mouse can't be captured. Code that checks for
-  `MOUSE_MODE_CAPTURED` will ignore the mouse input, and a game that pauses without it
-  stands still.
+- Godot runs headless, where the mouse can't be captured. In a scenario with keys, mouse buttons or `mouse X Y at X Y`, such as a recorded one, `.gd` files get
+  the mode that they asked for all the same. For that they are changed in memory, never on the disk. In other scenarios code that checks for
+  `MOUSE_MODE_CAPTURED` will ignore the mouse input, and a game that pauses without it stands still.
+- Nothing is on the screen without a window, so `VisibleOnScreenNotifier2D` and the 3D one never report anything. A game that removes its bullets that way plays
+  another way in the replay of a recording, and the report says that they part.
+- A key that was held before the game began is not in a recording, and neither are keys that repeat while they are held, double clicks and the last tenth of a second.
 - A level restart is only recognized when the game changes the scene, with
   `reload_current_scene()` for example. A game that puts its nodes back by itself in a
   drawn frame can still give a false alarm. So can animations and timers that follow the

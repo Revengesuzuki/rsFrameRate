@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rsframerate VERSION 2.0.0 LANGUAGES CXX)
+project(rsframerate VERSION 3.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,14 +60,15 @@ if(BUILD_TESTING)
   target_link_libraries(godot_test PRIVATE rsfr)
   add_test(NAME godot COMMAND godot_test $<TARGET_FILE:rsframerate>)
   add_test(NAME godot_project COMMAND godot_test $<TARGET_FILE:rsframerate> whole)
-  set_tests_properties(godot godot_project PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1000)
+  add_test(NAME godot_record COMMAND godot_test $<TARGET_FILE:rsframerate> recorded)
+  set_tests_properties(godot godot_project godot_record PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1000)
 
   # Not a test for every push: about 60 scenarios. See docs/STATUS.md.
   add_executable(hint_games EXCLUDE_FROM_ALL tests/hint_games.cpp ${manifest})
   target_link_libraries(hint_games PRIVATE rsfr)
 endif()
 
-# cpack in the build folder writes rsframerate-2.0.0-linux-x64.zip and the like.
+# cpack in the build folder writes rsframerate-3.0.0-linux-x64.zip and the like.
 string(TOLOWER "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}" platform)
 string(REPLACE darwin macos platform "${platform}")
 string(REGEX REPLACE "amd64|x86_64" x64 platform "${platform}")
