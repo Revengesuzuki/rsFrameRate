@@ -19,7 +19,10 @@ runs:
       run: |
         # Nothing in the project may take part in this, not even a file that is called cmake.
         cd "$RUNNER_TEMP"
+        # Another version may have been used in the same job.
+        if [ "$(cat rsfr-build/version.txt 2> /dev/null)" != "$GITHUB_ACTION_PATH" ]; then rm -rf rsfr-build rsfr; fi
         cmake -S "$GITHUB_ACTION_PATH" -B "$RUNNER_TEMP/rsfr-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+        echo "$GITHUB_ACTION_PATH" > rsfr-build/version.txt
         cmake --build "$RUNNER_TEMP/rsfr-build" --config Release --parallel
         cmake --install "$RUNNER_TEMP/rsfr-build" --config Release --prefix "$RUNNER_TEMP/rsfr"
 

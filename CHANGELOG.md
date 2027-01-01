@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.1.0 - 1 January 2027
+
+Only repairs. The input lines for double clicks and repeated keys are there because a recording lost both.
+
+- Without `window =` a Godot game saw a window of 64 by 64 pixels. Now it is the size from the project settings, for autoloads too. Results can change in a game that
+  looks at the size, for example one that keeps the player on the screen.
+- `record` said that the replay leads to the same place when a value stood still while you played and moved in the replay. It counts such a value now.
+- `record` keeps what you played when the game crashes.
+- A recording has double clicks, keys that repeat while they are held, and keys that were already held when the game began. Letters, digits and the space key have their text in a replay, for
+  games that read what was typed.
+- When a replay goes another way and the game uses a `VisibleOnScreenNotifier`, the report says that this may be the reason.
+- `record --save a --json a` wrote the report over the scenario. That is refused now. `--json` looks again at the end whether the file is one of its own reports.
+- On Windows `project` and `record` stopped when a path in the copy got longer than 260 characters.
+- Two versions of the action in one job: the second one stopped with an error of CMake.
+- `rsframerate project` without a folder, `--help` behind a command and `--json` without a file get the right answer.
+
 ## 3.0.0 - 1 January 2027
 
 - New: `rsframerate record FOLDER` opens a copy of a Godot game in a window. You play, and it writes a scenario with your keys, clicks and mouse movements,

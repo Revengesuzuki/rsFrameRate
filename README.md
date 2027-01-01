@@ -137,6 +137,7 @@ Keep the file, and `rsframerate jump.rsfr` plays it again after every change to 
 - Keys that go into a `LineEdit` or `TextEdit` are left out, because they may be a password. A text field that a game draws by itself is not recognized, so
   don't type one there. Game controllers and touch screens are not recorded, and the report says so if you used one.
 - It all happens in a copy, as with `project`. Your save games are not there, and the game starts like on the first day.
+- When the game crashes, you get what was recorded until then.
 - When your machine can't draw 60 FPS, the game is in slow motion while you play. The steps stay the same.
 - `--scene res://levels/arena.tscn` starts there and not in the main scene. `--seconds 120` gives you more time, up to 600. Without `--save` the scenario is printed.
   `--save` never replaces a file. `--jobs` and `--json` work as above, and so does the exit code.
@@ -172,6 +173,7 @@ for a game that makes them while it runs. Actions are the ones from your input m
 Keys and the mouse work too: `press key Space`, `press button left` and `mouse 12 -3 at 512 300`, each with `release` where that makes sense. Keys have
 the names that Godot uses, and stand for the place on a US keyboard. `press key Q as A` is what somebody with a French keyboard gets there. The mouse moves by
 the first two numbers and is at the other two in the window after that. The buttons are `left`, `right`, `middle`, `wheel_up`, `wheel_down`, `wheel_left`, `wheel_right`, `extra1` and `extra2`.
+`press button left twice` is the second click of a double click, and `repeat key Down` is what a held key sends again and again.
 
 Input times must fall on a frame at every rate. With the default rates that means
 multiples of 1/6 second, and the tool tells you the nearest one if you miss.
@@ -274,7 +276,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 | `scene` | The project's main scene, unless you name another one. |
 | `project = .` | The folder with `project.godot`. |
 | `godot = godot` | The program, looked up in the `PATH`. |
-| `window = 1152 648` | The size of the window that the game sees. Without it, Godot picks one, and that may be very small. |
+| `window = 1152 648` | The size of the window that the game sees. Without it, that is the size in the project settings. |
 | `seed = 1` | For the game's random numbers. |
 | `find_script = yes` | Look for the script behind a difference. |
 
@@ -284,7 +286,7 @@ With `engine = godot` there is no `command`, and `seconds` has no default:
 
 ```yaml
 - uses: actions/checkout@v5
-- uses: Revengesuzuki/rsFrameRate@v3.0.0
+- uses: Revengesuzuki/rsFrameRate@v3.1.0
   with:
     scenarios: tests/*.rsfr
     godot-version: "4.8"    # leave it out for a C++ game
@@ -454,8 +456,12 @@ nobody has opened the window of `record` yet.** There it is only tested without 
   the mode that they asked for all the same. For that they are changed in memory, never on the disk. In other scenarios code that checks for
   `MOUSE_MODE_CAPTURED` will ignore the mouse input, and a game that pauses without it stands still.
 - Nothing is on the screen without a window, so `VisibleOnScreenNotifier2D` and the 3D one never report anything. A game that removes its bullets that way plays
-  another way in the replay of a recording, and the report says that they part.
-- A key that was held before the game began is not in a recording, and neither are keys that repeat while they are held, double clicks and the last tenth of a second.
+  another way in the replay of a recording. The report says that they part, and that this may be the reason.
+- The last tenth of a second is not in a recording, because many games have a button to quit. When a slow game asks where the mouse is in the middle of a frame, the
+  answer in the replay can be from one frame later or earlier.
+- A script that calls `move_and_slide()` in `_process` can't be held completely in the search for the script, because Godot takes the frame time for the movement itself.
+  Then the velocity gets a name and the position may not.
+- `rsframerate project` presses only actions, and the action on GitHub plays only scenarios. A scene that waits for another scene to begin it moves nothing on its own and is listed as not judged.
 - A level restart is only recognized when the game changes the scene, with
   `reload_current_scene()` for example. A game that puts its nodes back by itself in a
   drawn frame can still give a false alarm. So can animations and timers that follow the
