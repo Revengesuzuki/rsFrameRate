@@ -1,6 +1,6 @@
 # Status
 
-Last updated 1 January 2027. Version 3.0.0 is released. The repository is public.
+Last updated 1 January 2027. Version 3.1.0 is released, and no more features are planned. The repository is public.
 
 ## Done
 
@@ -36,11 +36,11 @@ Last updated 1 January 2027. Version 3.0.0 is released. The repository is public
   and Godot 4.3 and 4.8.
 - Windows Server 2022 with MSVC, and macOS 15 on ARM, both on GitHub's machines, for
   3.0.0: all test groups with Godot 4.8, the action with a C++ game and a Godot
-  project, and the packed program, in CI run 64 on commit 7e88dbe. The Godot tests may take 1000 seconds each. MSVC takes no more than 16380 bytes in one
+  project, and the packed program, in CI run 65 on commit e68c0b7. The Godot tests may take 1000 seconds each. MSVC takes no more than 16380 bytes in one
   string, so the probe is in several pieces.
 - The window of `record` was opened on Linux, and on Windows Server 2022 by `tests/other_keys.py` in the workflow `harmless`, with a game of a few lines. On macOS the tests for it run without a window,
   and nobody has tried one. Retina screens, several monitors, keyboards that are not American and a real graphics card were not tried anywhere.
-- The published 3.0.0 files have the SHA-256 of the ones from that run, where each was unpacked
+- The published 3.1.0 files have the SHA-256 of the ones from that run, where each was unpacked
   and played the C++ example once. `release.yml` was not started since 0.2.8, to save macOS
   minutes. The Linux programs of 0.2.6 and 0.2.7 also played games of the sixth group.
   The Unreal game below was tried with 0.2.0.
@@ -118,9 +118,16 @@ read from the code.
 
 Each one reads every file in `src/`, `action.yml` and the readme against the program, and tries broken, empty, very large and hostile
 input with the sanitizers. Since 1 January 2027 a main version needs no clean round
-of its own any more. The next full rounds come after 3.0.0. For 2.0.0 the new code and all older files were read once while it was measured. For 3.0.0 only the new code was. Damaged and very large projects were
+of its own any more. For 2.0.0 the new code and all older files were read once while it was measured. For 3.0.0 only the new code was. Damaged and very large projects were
 not tried with `project`, apart from a broken scene, links in a circle and a temporary folder inside the project.
 
+- **1 January 2027, on 3.0.0:** every file in `src/`, `action.yml` and the readme, and the list of known flaws in PLAN.md. What came out of it is in the changelog of 3.1.0. Tests: the unit tests and
+  the Godot test for recordings (4.3 and 4.8) for the window size, double and repeated keys, a crash, and values that only move in the replay. `harmless` run 13 for a path of more than 260 characters
+  and for a closed console window on Windows, where nothing stayed. The two versions of the action in one job were tried by hand on Linux. That a long path stopped 3.0.0 on Windows was read from the code and not seen.
+  1200 damaged scenarios with the new input lines were tried with the sanitizers. `project` gave the same answers as 3.0.0 in 8 open source games, and `record` was played again in 8.
+- **1 January 2027, on the code that is new in 3.1.0:** nothing that needs a release. Three small things are in the readme as limits: nodes that only come in the replay, keys that a game sends to itself, and
+  a sentence about slow games that says too much. Tried with Godot 4.3 and 4.8: a recording over a scene change, restarts, a pause, slow motion, 120 physics steps and a password field in a popup. Tried in a real window with 4.8 on Linux: clicks on 2D and
+  3D bodies, a slider, and the mouse entering and leaving. All values were the same in the replays.
 - **31 December 2026, on 0.2.14: seven findings,** all fixed in 0.2.15 and listed in its changelog. One of them is that
   the cmake step of the action worked in the folder of the project. Tests that failed before: the unit tests and the end-to-end tests on Linux, those for the
   `PATH` also for Windows under Wine. For the action the failure was seen on Linux only, with its steps run by hand. Whether
@@ -1219,7 +1226,7 @@ time in physics code, and a fixed step in every frame.
 
 1. Unreal with a line that the game prints itself, from `UE_LOG` and from a Blueprint.
    That needs a machine with the engine.
-2. Small things are in [PLAN.md](../PLAN.md), for 3.1.
+2. Nothing else. What is left out on purpose is in [PLAN.md](../PLAN.md).
 
 Main versions come one after the other, and each has one large new feature. Fixes and checks come out with a small number.
 
